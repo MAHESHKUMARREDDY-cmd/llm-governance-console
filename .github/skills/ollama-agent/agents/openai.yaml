@@ -1,0 +1,4 @@
+interface:
+  display_name: Ollama Agent
+  short_description: Operate local Ollama safely
+  default_prompt: Check or run the configured local Ollama service and report its health and installed models.
