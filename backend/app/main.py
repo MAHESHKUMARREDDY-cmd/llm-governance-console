@@ -255,6 +255,116 @@ class BackupJob(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class VMProvider(str, PyEnum):
+    LIBVIRT = "libvirt"
+    VIRTUALBOX = "virtualbox"
+    VMWARE = "vmware"
+    HYPER_V = "hyper_v"
+    AWS_EC2 = "aws_ec2"
+    AZURE_VM = "azure_vm"
+    GCP_COMPUTE = "gcp_compute"
+    DIGITALOCEAN = "digitalocean"
+    PROXMOX = "proxmox"
+    CUSTOM = "custom"
+
+
+class VMStatus(str, PyEnum):
+    RUNNING = "running"
+    STOPPED = "stopped"
+    PAUSED = "paused"
+    STARTING = "starting"
+    STOPPING = "stopping"
+    ERROR = "error"
+    CREATING = "creating"
+    DELETING = "deleting"
+    UNKNOWN = "unknown"
+
+
+class VMHost(Base):
+    __tablename__ = "vm_hosts"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False)
+    provider = Column(Enum(VMProvider), nullable=False)
+    endpoint = Column(String, nullable=True)
+    username = Column(String, nullable=True)
+    password_encrypted = Column(String, nullable=True)
+    ssh_key_path = Column(String, nullable=True)
+    cpu_cores = Column(Integer, nullable=True)
+    memory_gb = Column(Float, nullable=True)
+    storage_gb = Column(Float, nullable=True)
+    gpu_info = Column(JSON, nullable=True)
+    is_active = Column(Boolean, default=True)
+    last_sync_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    vms = relationship("VirtualMachine", back_populates="host", cascade="all, delete-orphan")
+    metrics = relationship("VMMetric", back_populates="host", cascade="all, delete-orphan")
+
+
+class VirtualMachine(Base):
+    __tablename__ = "virtual_machines"
+
+    id = Column(Integer, primary_key=True)
+    host_id = Column(Integer, ForeignKey("vm_hosts.id"), nullable=False)
+    name = Column(String, nullable=False)
+    uuid = Column(String, nullable=True, unique=True)
+    status = Column(Enum(VMStatus), default=VMStatus.UNKNOWN)
+    vcpu = Column(Integer, nullable=True)
+    memory_mb = Column(Integer, nullable=True)
+    disk_gb = Column(Float, nullable=True)
+    os_type = Column(String, nullable=True)
+    os_version = Column(String, nullable=True)
+    ip_address = Column(String, nullable=True)
+    mac_address = Column(String, nullable=True)
+    gpu_passthrough = Column(JSON, nullable=True)
+    tags = Column(JSON, nullable=True)
+    description = Column(Text, nullable=True)
+    auto_start = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_seen_at = Column(DateTime, nullable=True)
+
+    host = relationship("VMHost", back_populates="vms")
+    metrics = relationship("VMMetric", back_populates="vm", cascade="all, delete-orphan")
+    snapshots = relationship("VMSnapshot", back_populates="vm", cascade="all, delete-orphan")
+
+
+class VMSnapshot(Base):
+    __tablename__ = "vm_snapshots"
+
+    id = Column(Integer, primary_key=True)
+    vm_id = Column(Integer, ForeignKey("virtual_machines.id"), nullable=False)
+    name = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    size_bytes = Column(Integer, nullable=True)
+    state = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    vm = relationship("VirtualMachine", back_populates="snapshots")
+
+
+class VMMetric(Base):
+    __tablename__ = "vm_metrics"
+
+    id = Column(Integer, primary_key=True)
+    host_id = Column(Integer, ForeignKey("vm_hosts.id"), nullable=False)
+    vm_id = Column(Integer, ForeignKey("virtual_machines.id"), nullable=True)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+    cpu_percent = Column(Float, nullable=True)
+    memory_percent = Column(Float, nullable=True)
+    disk_read_bytes = Column(Integer, nullable=True)
+    disk_write_bytes = Column(Integer, nullable=True)
+    net_rx_bytes = Column(Integer, nullable=True)
+    net_tx_bytes = Column(Integer, nullable=True)
+    gpu_percent = Column(Float, nullable=True)
+    temperature_c = Column(Float, nullable=True)
+
+    host = relationship("VMHost", back_populates="metrics")
+    vm = relationship("VirtualMachine", back_populates="metrics")
+
+
 class HealthCheck(Base):
     __tablename__ = "health_checks"
 
@@ -520,6 +630,118 @@ class HealthCheckRead(BaseModel):
         from_attributes = True
 
 
+class VMHostCreate(BaseModel):
+    name: str
+    provider: VMProvider
+    endpoint: Optional[str] = None
+    username: Optional[str] = None
+    password: Optional[str] = None
+    ssh_key_path: Optional[str] = None
+    cpu_cores: Optional[int] = None
+    memory_gb: Optional[float] = None
+    storage_gb: Optional[float] = None
+    gpu_info: Optional[dict] = None
+
+
+class VMHostRead(VMHostCreate):
+    id: int
+    is_active: bool
+    last_sync_at: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class VirtualMachineCreate(BaseModel):
+    host_id: int
+    name: str
+    vcpu: Optional[int] = None
+    memory_mb: Optional[int] = None
+    disk_gb: Optional[float] = None
+    os_type: Optional[str] = None
+    os_version: Optional[str] = None
+    description: Optional[str] = None
+    auto_start: bool = False
+    tags: Optional[dict] = None
+
+
+class VirtualMachineRead(VirtualMachineCreate):
+    id: int
+    uuid: Optional[str]
+    status: VMStatus
+    ip_address: Optional[str]
+    mac_address: Optional[str]
+    gpu_passthrough: Optional[dict]
+    created_at: datetime
+    updated_at: datetime
+    last_seen_at: Optional[datetime]
+
+    class Config:
+        from_attributes = True
+
+
+class VirtualMachineUpdate(BaseModel):
+    name: Optional[str] = None
+    vcpu: Optional[int] = None
+    memory_mb: Optional[int] = None
+    disk_gb: Optional[float] = None
+    os_type: Optional[str] = None
+    os_version: Optional[str] = None
+    description: Optional[str] = None
+    auto_start: Optional[bool] = None
+    tags: Optional[dict] = None
+
+
+class VMSnapshotCreate(BaseModel):
+    vm_id: int
+    name: str
+    description: Optional[str] = None
+
+
+class VMSnapshotRead(VMSnapshotCreate):
+    id: int
+    size_bytes: Optional[int]
+    state: Optional[str]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class VMMetricCreate(BaseModel):
+    host_id: int
+    vm_id: Optional[int] = None
+    cpu_percent: Optional[float] = None
+    memory_percent: Optional[float] = None
+    disk_read_bytes: Optional[int] = None
+    disk_write_bytes: Optional[int] = None
+    net_rx_bytes: Optional[int] = None
+    net_tx_bytes: Optional[int] = None
+    gpu_percent: Optional[float] = None
+    temperature_c: Optional[float] = None
+
+
+class VMMetricRead(VMMetricCreate):
+    id: int
+    timestamp: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class VMDashboardSummary(BaseModel):
+    total_hosts: int
+    total_vms: int
+    running_vms: int
+    stopped_vms: int
+    total_vcpu: int
+    total_memory_gb: float
+    total_disk_gb: float
+    providers: dict
+
+
 class DashboardSummary(BaseModel):
     monthly_cost: float
     seat_utilization: float
@@ -530,6 +752,9 @@ class DashboardSummary(BaseModel):
     total_servers: int
     active_alerts: int
     total_users: int
+    total_vms: int
+    running_vms: int
+    total_hosts: int
 
 
 # ==================== API ENDPOINTS ====================
@@ -547,6 +772,264 @@ app.add_middleware(
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "llm-governance-console"}
+
+
+# --- VM Hosts ---
+@app.get("/api/vm/hosts", response_model=list[VMHostRead])
+def list_vm_hosts():
+    with Session(engine) as session:
+        return session.scalars(select(VMHost).order_by(VMHost.id)).all()
+
+
+@app.post("/api/vm/hosts", response_model=VMHostRead, status_code=201)
+def create_vm_host(data: VMHostCreate):
+    host = VMHost(**data.model_dump(exclude={"password"}))
+    if data.password:
+        host.password_encrypted = data.password  # In production, encrypt this
+    with Session(engine) as session:
+        session.add(host)
+        session.commit()
+        session.refresh(host)
+        return VMHostRead.model_validate(host, from_attributes=True)
+
+
+@app.get("/api/vm/hosts/{host_id}", response_model=VMHostRead)
+def get_vm_host(host_id: int):
+    with Session(engine) as session:
+        host = session.get(VMHost, host_id)
+        if not host:
+            raise HTTPException(status_code=404, detail="Host not found")
+        return VMHostRead.model_validate(host, from_attributes=True)
+
+
+@app.patch("/api/vm/hosts/{host_id}", response_model=VMHostRead)
+def update_vm_host(host_id: int, data: VMHostCreate):
+    with Session(engine) as session:
+        host = session.get(VMHost, host_id)
+        if not host:
+            raise HTTPException(status_code=404, detail="Host not found")
+        for field, value in data.model_dump(exclude_unset=True, exclude={"password"}).items():
+            setattr(host, field, value)
+        if data.password:
+            host.password_encrypted = data.password
+        host.updated_at = datetime.utcnow()
+        session.commit()
+        session.refresh(host)
+        return VMHostRead.model_validate(host, from_attributes=True)
+
+
+@app.delete("/api/vm/hosts/{host_id}", status_code=204)
+def delete_vm_host(host_id: int):
+    with Session(engine) as session:
+        host = session.get(VMHost, host_id)
+        if not host:
+            raise HTTPException(status_code=404, detail="Host not found")
+        session.delete(host)
+        session.commit()
+
+
+@app.post("/api/vm/hosts/{host_id}/sync", status_code=202)
+def sync_vm_host(host_id: int):
+    """Sync VMs from a host (placeholder for provider integration)"""
+    with Session(engine) as session:
+        host = session.get(VMHost, host_id)
+        if not host:
+            raise HTTPException(status_code=404, detail="Host not found")
+        host.last_sync_at = datetime.utcnow()
+        session.commit()
+    return {"synced": True, "host": host.name, "provider": host.provider.value}
+
+
+# --- Virtual Machines ---
+@app.get("/api/vm/vms", response_model=list[VirtualMachineRead])
+def list_vms(host_id: Optional[int] = None, status: Optional[VMStatus] = None):
+    with Session(engine) as session:
+        query = select(VirtualMachine).order_by(VirtualMachine.id)
+        if host_id:
+            query = query.where(VirtualMachine.host_id == host_id)
+        if status:
+            query = query.where(VirtualMachine.status == status)
+        return session.scalars(query).all()
+
+
+@app.post("/api/vm/vms", response_model=VirtualMachineRead, status_code=201)
+def create_vm(data: VirtualMachineCreate):
+    with Session(engine) as session:
+        host = session.get(VMHost, data.host_id)
+        if not host:
+            raise HTTPException(status_code=404, detail="Host not found")
+        vm = VirtualMachine(**data.model_dump())
+        session.add(vm)
+        session.commit()
+        session.refresh(vm)
+        return VirtualMachineRead.model_validate(vm, from_attributes=True)
+
+
+@app.get("/api/vm/vms/{vm_id}", response_model=VirtualMachineRead)
+def get_vm(vm_id: int):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        return VirtualMachineRead.model_validate(vm, from_attributes=True)
+
+
+@app.patch("/api/vm/vms/{vm_id}", response_model=VirtualMachineRead)
+def update_vm(vm_id: int, data: VirtualMachineUpdate):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(vm, field, value)
+        vm.updated_at = datetime.utcnow()
+        session.commit()
+        session.refresh(vm)
+        return VirtualMachineRead.model_validate(vm, from_attributes=True)
+
+
+@app.delete("/api/vm/vms/{vm_id}", status_code=204)
+def delete_vm(vm_id: int):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        session.delete(vm)
+        session.commit()
+
+
+# --- VM Power Operations ---
+@app.post("/api/vm/vms/{vm_id}/start", response_model=VirtualMachineRead)
+def start_vm(vm_id: int):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        vm.status = VMStatus.STARTING
+        session.commit()
+        # In production, call provider API to start VM
+        vm.status = VMStatus.RUNNING
+        vm.last_seen_at = datetime.utcnow()
+        session.commit()
+        session.refresh(vm)
+        return VirtualMachineRead.model_validate(vm, from_attributes=True)
+
+
+@app.post("/api/vm/vms/{vm_id}/stop", response_model=VirtualMachineRead)
+def stop_vm(vm_id: int, force: bool = False):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        vm.status = VMStatus.STOPPING
+        session.commit()
+        # In production, call provider API to stop VM
+        vm.status = VMStatus.STOPPED
+        session.commit()
+        session.refresh(vm)
+        return VirtualMachineRead.model_validate(vm, from_attributes=True)
+
+
+@app.post("/api/vm/vms/{vm_id}/restart", response_model=VirtualMachineRead)
+def restart_vm(vm_id: int):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        vm.status = VMStatus.STOPPING
+        session.commit()
+        # In production, call provider API to restart VM
+        vm.status = VMStatus.RUNNING
+        vm.last_seen_at = datetime.utcnow()
+        session.commit()
+        session.refresh(vm)
+        return VirtualMachineRead.model_validate(vm, from_attributes=True)
+
+
+# --- VM Snapshots ---
+@app.get("/api/vm/vms/{vm_id}/snapshots", response_model=list[VMSnapshotRead])
+def list_vm_snapshots(vm_id: int):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        return session.scalars(select(VMSnapshot).where(VMSnapshot.vm_id == vm_id).order_by(VMSnapshot.created_at.desc())).all()
+
+
+@app.post("/api/vm/vms/{vm_id}/snapshots", response_model=VMSnapshotRead, status_code=201)
+def create_vm_snapshot(vm_id: int, data: VMSnapshotCreate):
+    with Session(engine) as session:
+        vm = session.get(VirtualMachine, vm_id)
+        if not vm:
+            raise HTTPException(status_code=404, detail="VM not found")
+        snapshot = VMSnapshot(vm_id=vm_id, **data.model_dump())
+        session.add(snapshot)
+        session.commit()
+        session.refresh(snapshot)
+        return VMSnapshotRead.model_validate(snapshot, from_attributes=True)
+
+
+@app.delete("/api/vm/snapshots/{snapshot_id}", status_code=204)
+def delete_vm_snapshot(snapshot_id: int):
+    with Session(engine) as session:
+        snapshot = session.get(VMSnapshot, snapshot_id)
+        if not snapshot:
+            raise HTTPException(status_code=404, detail="Snapshot not found")
+        session.delete(snapshot)
+        session.commit()
+
+
+# --- VM Metrics ---
+@app.get("/api/vm/metrics", response_model=list[VMMetricRead])
+def list_vm_metrics(host_id: Optional[int] = None, vm_id: Optional[int] = None, limit: int = 100):
+    with Session(engine) as session:
+        query = select(VMMetric).order_by(VMMetric.timestamp.desc()).limit(limit)
+        if host_id:
+            query = query.where(VMMetric.host_id == host_id)
+        if vm_id:
+            query = query.where(VMMetric.vm_id == vm_id)
+        return session.scalars(query).all()
+
+
+@app.post("/api/vm/metrics", response_model=VMMetricRead, status_code=201)
+def record_vm_metric(data: VMMetricCreate):
+    with Session(engine) as session:
+        metric = VMMetric(**data.model_dump())
+        session.add(metric)
+        session.commit()
+        session.refresh(metric)
+        return VMMetricRead.model_validate(metric, from_attributes=True)
+
+
+# --- VM Dashboard ---
+@app.get("/api/vm/dashboard", response_model=VMDashboardSummary)
+def vm_dashboard():
+    with Session(engine) as session:
+        hosts = session.scalars(select(VMHost).where(VMHost.is_active == True)).all()
+        vms = session.scalars(select(VirtualMachine)).all()
+
+    total_hosts = len(hosts)
+    total_vms = len(vms)
+    running_vms = len([v for v in vms if v.status == VMStatus.RUNNING])
+    stopped_vms = len([v for v in vms if v.status == VMStatus.STOPPED])
+    total_vcpu = sum(v.vcpu or 0 for v in vms)
+    total_memory_gb = sum((v.memory_mb or 0) / 1024 for v in vms)
+    total_disk_gb = sum(v.disk_gb or 0 for v in vms)
+
+    providers = {}
+    for host in hosts:
+        providers[host.provider.value] = providers.get(host.provider.value, 0) + 1
+
+    return VMDashboardSummary(
+        total_hosts=total_hosts,
+        total_vms=total_vms,
+        running_vms=running_vms,
+        stopped_vms=stopped_vms,
+        total_vcpu=total_vcpu,
+        total_memory_gb=round(total_memory_gb, 2),
+        total_disk_gb=round(total_disk_gb, 2),
+        providers=providers,
+    )
 
 
 # --- Ollama Servers ---
@@ -1016,6 +1499,9 @@ def dashboard():
         total_servers = session.scalars(select(OllamaServer).where(OllamaServer.is_active == True)).all().__len__()
         active_alerts = session.scalars(select(Alert).where(Alert.is_acknowledged == False)).all().__len__()
         total_users = session.scalars(select(User).where(User.is_active == True)).all().__len__()
+        total_vms = session.scalars(select(VirtualMachine)).all().__len__()
+        running_vms = session.scalars(select(VirtualMachine).where(VirtualMachine.status == VMStatus.RUNNING)).all().__len__()
+        total_hosts = session.scalars(select(VMHost).where(VMHost.is_active == True)).all().__len__()
 
     monthly_cost = sum(item.monthly_cost for item in subscriptions)
     entitled = sum(item.seats_entitled for item in subscriptions)
@@ -1032,6 +1518,9 @@ def dashboard():
         total_servers=total_servers,
         active_alerts=active_alerts,
         total_users=total_users,
+        total_vms=total_vms,
+        running_vms=running_vms,
+        total_hosts=total_hosts,
     )
 
 
