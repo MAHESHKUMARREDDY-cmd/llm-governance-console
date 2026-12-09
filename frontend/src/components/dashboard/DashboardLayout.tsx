@@ -1,0 +1,49 @@
+import { NavLink, Outlet } from "react-router-dom";
+import { cn } from "@/lib/utils";
+
+const tabs = [
+  { id: "dashboard", label: "Dashboard", icon: "📊" },
+  { id: "ollama", label: "Ollama Servers", icon: "🖥️" },
+  { id: "platforms", label: "Platforms", icon: "☁️" },
+  { id: "subscriptions", label: "Subscriptions", icon: "📋" },
+  { id: "users", label: "Users", icon: "👥" },
+  { id: "api-keys", label: "API Keys", icon: "🔑" },
+  { id: "reports", label: "Reports", icon: "📈" },
+  { id: "vm", label: "VM Management", icon: "🖥️" },
+  { id: "settings", label: "Settings", icon: "⚙️" },
+];
+
+export function DashboardLayout() {
+  return (
+    <div className="app">
+      <nav className="sidebar">
+        <div className="sidebar-header">
+          <NavLink to="/" className="flex items-center gap-2 text-lg font-semibold hover:opacity-80 transition-opacity">
+            <span className="text-2xl">🦙</span>
+            <span>LLM Governance</span>
+          </NavLink>
+        </div>
+        <ul className="nav-list">
+          {tabs.map((tab) => (
+            <li key={tab.id}>
+              <NavLink
+                to={`/${tab.id === "dashboard" ? "dashboard" : tab.id}`}
+                className={({ isActive }) =>
+                  `nav-item ${isActive ? "active" : ""}`
+                }
+              >
+                <span>{tab.icon}</span>
+                <span>{tab.label}</span>
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <main className="main-content">
+        <div className="container-main">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  );
+}

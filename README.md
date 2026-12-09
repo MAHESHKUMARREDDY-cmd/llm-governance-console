@@ -9,6 +9,7 @@ A local-first portfolio application for managing offline Ollama deployments and 
 - Budget and utilization summaries
 - API-key metadata without storing secret values
 - REST API documentation
+- Hybrid LLM governance capstone foundation: inventory and data-classification routing
 
 ## Local Setup
 
@@ -29,6 +30,10 @@ python -m uvicorn backend.app.main:app --reload
 ```
 
 API documentation: http://localhost:8000/docs
+
+### Capstone implementation
+
+The staged enterprise implementation plan is documented in [docs/capstone-syllabus.md](docs/capstone-syllabus.md). The first stage provides a governed LLM inventory at `/api/inventory/assets` and fail-closed provider routing at `/api/governance/route`.
 
 ### Frontend
 
