@@ -9,9 +9,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import Column, Float, Integer, String, Date, DateTime, create_engine, select, ForeignKey, Enum, Text, Boolean, JSON
 from sqlalchemy.orm import DeclarativeBase, Session, relationship
+from urllib.parse import urlparse
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./llm_governance.db")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "").rstrip("/")
+TELEMETRY_ENABLED = os.getenv("LLM_TELEMETRY_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
 
@@ -889,6 +892,56 @@ def health():
     return {"status": "ok", "service": "llm-governance-console"}
 
 
+def _is_local_endpoint(url: str) -> bool:
+    host = urlparse(url).hostname
+    return host in {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+
+
+@app.get("/api/system/capabilities")
+async def system_capabilities():
+    """Return verifiable local-first, air-gap, Ollama, and MCP status."""
+    ollama_status = "offline"
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.get(f"{OLLAMA_URL}/api/version")
+            response.raise_for_status()
+            ollama_status = "online"
+    except (httpx.HTTPError, ValueError):
+        pass
+
+    mcp_status = "not_configured"
+    if MCP_SERVER_URL:
+        try:
+            async with httpx.AsyncClient(timeout=3) as client:
+                response = await client.get(MCP_SERVER_URL)
+                mcp_status = "online" if response.status_code < 500 else "offline"
+        except (httpx.HTTPError, ValueError):
+            mcp_status = "offline"
+
+    local_database = DATABASE_URL.startswith("sqlite") or _is_local_endpoint(DATABASE_URL)
+    local_integrations = _is_local_endpoint(OLLAMA_URL) and (not MCP_SERVER_URL or _is_local_endpoint(MCP_SERVER_URL))
+    return {
+        "telemetry": {
+            "enabled": TELEMETRY_ENABLED,
+            "status": "enabled" if TELEMETRY_ENABLED else "disabled",
+            "policy": "No analytics or usage telemetry is sent by default.",
+        },
+        "air_gap": {
+            "ready": not TELEMETRY_ENABLED and local_database and local_integrations,
+            "database_local": local_database,
+            "integrations_local": local_integrations,
+        },
+        "ollama": {
+            "status": ollama_status,
+            "configured": bool(OLLAMA_URL),
+        },
+        "mcp": {
+            "status": mcp_status,
+            "configured": bool(MCP_SERVER_URL),
+        },
+    }
+
+
 # --- LLM Governance Inventory and Routing ---
 @app.get("/api/inventory/assets", response_model=list[LLMAssetRead])
 def list_llm_assets(status: Optional[str] = None, provider: Optional[str] = None):
@@ -1226,8 +1279,11 @@ def list_ollama_servers():
 
 @app.post("/api/ollama/servers", response_model=OllamaServerRead, status_code=201)
 def create_ollama_server(data: OllamaServerCreate):
-    server = OllamaServer(**data.model_dump())
     with Session(engine) as session:
+        existing = session.scalars(select(OllamaServer).where(OllamaServer.url == data.url)).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="An Ollama server with this URL already exists")
+        server = OllamaServer(**data.model_dump())
         session.add(server)
         session.commit()
         session.refresh(server)
@@ -1614,7 +1670,13 @@ def assign_user(user_id: int, data: UserAssignmentCreate):
 
         assignment = UserAssignment(user_id=user_id, subscription_id=data.subscription_id)
         session.add(assignment)
-        subscription.seats_active = session.scalars(select(UserAssignment).where(UserAssignment.subscription_id == data.subscription_id, UserAssignment.is_active == True)).all().__len__() + 1
+        session.flush()
+        subscription.seats_active = len(session.scalars(
+            select(UserAssignment).where(
+                UserAssignment.subscription_id == data.subscription_id,
+                UserAssignment.is_active == True,
+            )
+        ).all())
         session.commit()
         session.refresh(assignment)
         return UserAssignmentRead.model_validate(assignment, from_attributes=True)

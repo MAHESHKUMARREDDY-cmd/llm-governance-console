@@ -101,12 +101,12 @@ export function OllamaServers() {
               Add Server
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="w-[calc(100%-2rem)] max-w-lg">
             <DialogHeader>
               <DialogTitle>{editingServer ? "Edit Server" : "Add Ollama Server"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit}>
-              <div className="grid gap-4 py-4">
+              <div className="grid grid-cols-1 gap-4 py-4">
                 <div className="grid gap-2">
                   <label className="text-sm font-medium">Name</label>
                   <Input value={form.name} onChange={e => setForm({...form, name: e.target.value})} placeholder="Local Ollama" required />

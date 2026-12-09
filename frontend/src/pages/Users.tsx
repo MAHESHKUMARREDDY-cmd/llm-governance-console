@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Link } from "react-router-dom";
 import {
   Plus,
   Edit,
@@ -37,8 +38,13 @@ interface Assignment {
   id: number;
   user_id: number;
   subscription_id: number;
-  subscription: Subscription;
   assigned_at: string;
+  is_active: boolean;
+}
+
+async function getErrorMessage(response: Response, fallback: string) {
+  const body = await response.json().catch(() => null);
+  return typeof body?.detail === "string" ? body.detail : fallback;
 }
 
 export function Users() {
@@ -49,6 +55,10 @@ export function Users() {
   const [editing, setEditing] = useState<User | null>(null);
   const [form, setForm] = useState({ email: "", name: "", department: "", role: "" });
   const [assignForm, setAssignForm] = useState({ userId: "", subscriptionId: "" });
+  const [userError, setUserError] = useState("");
+  const [assignmentError, setAssignmentError] = useState("");
+  const [savingUser, setSavingUser] = useState(false);
+  const [savingAssignment, setSavingAssignment] = useState(false);
 
   useEffect(() => {
     fetch(`/api/users`).then(r => r.json()).then(setUsers);
@@ -84,25 +94,59 @@ export function Users() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUserError("");
+    setSavingUser(true);
     const url = editing ? `${API}/api/users/${editing.id}` : `${API}/api/users`;
     const method = editing ? "PATCH" : "POST";
-    await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    setShowDialog(false);
-    setForm({ email: "", name: "", department: "", role: "" });
-    setEditing(null);
-    const res = await fetch(`/api/users`);
-    setUsers(await res.json());
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: form.email.trim(),
+          name: form.name.trim(),
+          department: form.department.trim() || null,
+          role: form.role.trim() || null,
+        }),
+      });
+      if (!response.ok) throw new Error(await getErrorMessage(response, "Unable to save user."));
+
+      const usersResponse = await fetch(`/api/users`);
+      if (!usersResponse.ok) throw new Error("User was saved, but the list could not be refreshed.");
+      setUsers(await usersResponse.json());
+      setShowDialog(false);
+      setForm({ email: "", name: "", department: "", role: "" });
+      setEditing(null);
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : "Unable to save user.");
+    } finally {
+      setSavingUser(false);
+    }
   };
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch(`/api/users/${assignForm.userId}/assignments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: Number(assignForm.userId), subscription_id: Number(assignForm.subscriptionId) })
-    });
-    setAssignForm({ userId: "", subscriptionId: "" });
-    fetchAssignments();
+    setAssignmentError("");
+    if (!assignForm.userId || !assignForm.subscriptionId) {
+      setAssignmentError("Select both a user and a subscription.");
+      return;
+    }
+
+    setSavingAssignment(true);
+    try {
+      const response = await fetch(`/api/users/${assignForm.userId}/assignments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: Number(assignForm.userId), subscription_id: Number(assignForm.subscriptionId) }),
+      });
+      if (!response.ok) throw new Error(await getErrorMessage(response, "Unable to assign subscription."));
+      setAssignForm({ userId: "", subscriptionId: "" });
+      await fetchAssignments();
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : "Unable to assign subscription.");
+    } finally {
+      setSavingAssignment(false);
+    }
   };
 
   const handleRevoke = async (assignmentId: number) => {
@@ -129,7 +173,7 @@ export function Users() {
         </div>
         <Dialog open={showDialog} onOpenChange={setShowDialog}>
           <DialogTrigger asChild>
-            <Button onClick={() => { setEditing(null); setForm({ email: "", name: "", department: "", role: "" }); setShowDialog(true); }}>
+            <Button onClick={() => { setEditing(null); setUserError(""); setForm({ email: "", name: "", department: "", role: "" }); setShowDialog(true); }}>
               <Plus className="mr-2 h-4 w-4" />
               Add User
             </Button>
@@ -161,9 +205,10 @@ export function Users() {
                   </div>
                 </div>
               </div>
+              {userError && <p className="text-sm text-destructive" role="alert">{userError}</p>}
               <DialogFooter>
                 <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ email: "", name: "", department: "", role: "" }); }}>Cancel</Button>
-                <Button type="submit">{editing ? "Save" : "Add"}</Button>
+                <Button type="submit" disabled={savingUser}>{savingUser ? "Saving..." : editing ? "Save" : "Add"}</Button>
               </DialogFooter>
             </form>
           </DialogContent>
@@ -191,7 +236,7 @@ export function Users() {
                 </TableHeader>
                 <TableBody>
                   {users.map(user => {
-                    const userAssignments = assignments.filter(a => a.user_id === user.id);
+                    const userAssignments = assignments.filter(a => a.user_id === user.id && a.is_active);
                     return (
                       <TableRow key={user.id}>
                         <TableCell className="font-medium">{user.name}</TableCell>
@@ -202,7 +247,7 @@ export function Users() {
                         <TableCell>{userAssignments.length}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Button variant="ghost" size="icon" onClick={() => { setEditing(user); setForm(user); setShowDialog(true); }} title="Edit">
+                            <Button variant="ghost" size="icon" onClick={() => { setEditing(user); setUserError(""); setForm(user); setShowDialog(true); }} title="Edit">
                               <Edit className="h-4 w-4" />
                             </Button>
                             <Button variant="ghost" size="icon" onClick={() => handleDelete(user.id)} title="Delete" className="text-red-600 hover:text-red-700">
@@ -219,7 +264,7 @@ export function Users() {
               <div className="text-center py-8">
                 <UsersIcon className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
                 <p className="text-muted-foreground mb-4">No users configured</p>
-                <Button onClick={() => { setEditing(null); setForm({ email: "", name: "", department: "", role: "" }); setShowDialog(true); }}>
+                <Button onClick={() => { setEditing(null); setUserError(""); setForm({ email: "", name: "", department: "", role: "" }); setShowDialog(true); }}>
                   <UserPlus className="mr-2 h-4 w-4" />
                   Add Your First User
                 </Button>
@@ -243,6 +288,7 @@ export function Users() {
                       {users.map(u => <SelectItem key={u.id} value={u.id.toString()}>{u.name} ({u.email})</SelectItem>)}
                     </SelectContent>
                   </Select>
+                  {!users.length && <p className="text-sm text-muted-foreground">Add a user before assigning a subscription.</p>}
                 </div>
                 <div className="grid gap-2">
                   <label className="text-sm font-medium">Subscription</label>
@@ -252,17 +298,19 @@ export function Users() {
                       {subscriptions.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.product} ({s.tier})</SelectItem>)}
                     </SelectContent>
                   </Select>
+                  {!subscriptions.length && <p className="text-sm text-muted-foreground">No subscriptions are configured. <Link className="underline" to="/subscriptions">Add a subscription</Link> first.</p>}
                 </div>
-                <Button type="submit" className="w-full">
+                {assignmentError && <p className="text-sm text-destructive" role="alert">{assignmentError}</p>}
+                <Button type="submit" className="w-full" disabled={!users.length || !subscriptions.length || savingAssignment}>
                   <UserCheck className="mr-2 h-4 w-4" />
-                  Assign Subscription
+                  {savingAssignment ? "Assigning..." : "Assign Subscription"}
                 </Button>
               </div>
             </form>
 
             <div className="mt-6">
               <h4 className="font-medium mb-3">Current Assignments</h4>
-              {assignments.length > 0 ? (
+              {assignments.some(assignment => assignment.is_active) ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -273,10 +321,15 @@ export function Users() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {assignments.map(a => (
+                    {assignments.filter(a => a.is_active).map(a => (
                       <TableRow key={a.id}>
-                        <TableCell>{a.subscription?.product || "Unknown"}</TableCell>
-                        <TableCell>{a.subscription?.tier || "Unknown"}</TableCell>
+                        <TableCell>{users.find(user => user.id === a.user_id)?.name || "Unknown user"}</TableCell>
+                        <TableCell>
+                          {(() => {
+                            const subscription = subscriptions.find(item => item.id === a.subscription_id);
+                            return subscription ? `${subscription.product} (${subscription.tier})` : "Unknown subscription";
+                          })()}
+                        </TableCell>
                         <TableCell>{new Date(a.assigned_at).toLocaleDateString()}</TableCell>
                         <TableCell>
                           <Button variant="ghost" size="icon" onClick={() => handleRevoke(a.id)} title="Revoke" className="text-red-600 hover:text-red-700">

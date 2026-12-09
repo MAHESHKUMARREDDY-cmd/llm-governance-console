@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +75,17 @@ const stats = [
 ];
 
 export function Hero() {
+  const [capabilities, setCapabilities] = useState<any>(null);
+
+  useEffect(() => {
+    fetch("/api/system/capabilities")
+      .then((response) => response.ok ? response.json() : null)
+      .then(setCapabilities)
+      .catch(() => setCapabilities(null));
+  }, []);
+
+  const statusClass = (ok: boolean) => ok ? "text-green-600" : "text-amber-600";
+
   return (
     <section className="relative py-20 lg:py-32 overflow-hidden">
       <div className="container-main">
@@ -105,10 +116,18 @@ export function Hero() {
             </Button>
           </div>
           {/* Micro-Trust Strip */}
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-sm text-muted-foreground animate-fade-in" style={{ animationDelay: "300ms" }}>
-            <span className="inline-flex items-center gap-2"><WifiOff className="h-4 w-4" /> Zero Cloud Telemetry</span>
-            <span className="inline-flex items-center gap-2"><Shield className="h-4 w-4" /> Air-Gap Ready</span>
-            <span className="inline-flex items-center gap-2"><Network className="h-4 w-4" /> Native MCP &amp; Ollama Support</span>
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-sm animate-fade-in" style={{ animationDelay: "300ms" }}>
+            <span className={cn("inline-flex items-center gap-2", statusClass(capabilities ? !capabilities.telemetry.enabled : true))} title={capabilities?.telemetry.policy || "Checking local telemetry policy"}>
+              <WifiOff className="h-4 w-4" /> Zero Cloud Telemetry
+              {capabilities && <CheckCircle className="h-3.5 w-3.5" />}
+            </span>
+            <span className={cn("inline-flex items-center gap-2", statusClass(capabilities?.air_gap?.ready ?? true))} title="Database and configured integrations are evaluated for local-only operation">
+              <Shield className="h-4 w-4" /> Air-Gap {capabilities ? (capabilities.air_gap.ready ? "Ready" : "Review") : "Check"}
+            </span>
+            <Link className={cn("inline-flex items-center gap-2", statusClass(capabilities?.ollama?.status === "online"))} to="/ollama" title="Open Ollama server management">
+              <Network className="h-4 w-4" /> Ollama {capabilities?.ollama?.status === "online" ? "Online" : "Support"} · MCP {capabilities?.mcp?.status === "online" ? "Online" : capabilities?.mcp?.configured ? "Offline" : "Ready"}
+              {capabilities?.mcp?.status === "online" && <CheckCircle className="h-3.5 w-3.5" />}
+            </Link>
           </div>
         </div>
       </div>

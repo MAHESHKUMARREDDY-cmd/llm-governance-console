@@ -148,10 +148,6 @@
     @apply grid grid-cols-1 lg:grid-cols-2 gap-4;
   }
 
-  .grid {
-    @apply grid grid-cols-1 lg:grid-cols-2 gap-4;
-  }
-
   .panel {
     @apply bg-card border border-border rounded-lg p-5 min-h-[300px];
   }

@@ -46,6 +46,17 @@ Dashboard: http://localhost:5173
 
 ### Ollama
 
+The console checks the configured Ollama endpoint at startup and exposes the live status at
+`GET /api/system/capabilities`. By default it uses `http://localhost:11434`.
+
+### Local-first capability checks
+
+`GET /api/system/capabilities` verifies that telemetry is disabled by default, the database and
+configured integrations are local, and Ollama is reachable. To monitor an MCP HTTP endpoint,
+configure `MCP_SERVER_URL` before starting the backend. Set `LLM_TELEMETRY_ENABLED=true` only if
+you intentionally want to mark telemetry as enabled; the application does not send analytics by
+default.
+
 ```powershell
 ollama serve
 ollama pull qwen3:8b

@@ -35,7 +35,7 @@ function App() {
 
 // Import dashboard components (will be created next)
 // Page modules use named exports. Adapt them to React.lazy's default-export contract.
-const Dashboard = React.lazy(() => import("./pages/Dashboard").then(m => ({ default: m.Dashboard })));
+const Dashboard = React.lazy(() => import("./pages/OperationsDashboard").then(m => ({ default: m.OperationsDashboard })));
 const OllamaServers = React.lazy(() => import("./pages/OllamaServers").then(m => ({ default: m.OllamaServers })));
 const Platforms = React.lazy(() => import("./pages/Platforms").then(m => ({ default: m.Platforms })));
 const Subscriptions = React.lazy(() => import("./pages/Subscriptions").then(m => ({ default: m.Subscriptions })));

@@ -21,6 +21,16 @@ def test_health():
     assert response.json()["status"] == "ok"
 
 
+def test_system_capabilities():
+    response = client.get("/api/system/capabilities")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["telemetry"]["enabled"] is False
+    assert "ready" in data["air_gap"]
+    assert data["ollama"]["status"] in {"online", "offline"}
+    assert data["mcp"]["status"] in {"online", "offline", "not_configured"}
+
+
 def test_governed_inventory_and_routing():
     asset_id = f"private-llama-{uuid.uuid4().hex[:8]}"
     asset = client.post("/api/inventory/assets", json={
@@ -90,7 +100,7 @@ def test_create_and_list_subscription():
 def test_ollama_server_crud():
     server = client.post("/api/ollama/servers", json={
         "name": "Local Ollama",
-        "url": "http://localhost:11434",
+        "url": f"http://localhost:{11434 + int(uuid.uuid4().hex[:4], 16) % 1000}",
         "description": "Local development server"
     })
     assert server.status_code == 201
@@ -141,6 +151,9 @@ def test_user_and_assignment():
         "subscription_id": sub_id
     })
     assert assignment.status_code == 201
+    assigned_sub = client.get(f"/api/subscriptions/{sub_id}")
+    assert assigned_sub.status_code == 200
+    assert assigned_sub.json()["seats_active"] == 1
 
     assignments = client.get(f"/api/users/{user_id}/assignments")
     assert assignments.status_code == 200
