@@ -13,6 +13,18 @@ A local-first portfolio application for managing offline Ollama deployments and 
 
 ## Local Setup
 
+### Start everything with one command (Windows PowerShell)
+
+From the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-dev.ps1
+```
+
+The launcher starts FastAPI on `http://localhost:8000` and Vite on
+`http://localhost:5173`. If either service is already running, it reuses the
+existing process. Startup logs are written to `.dev-logs`.
+
 ### Prerequisites
 
 - Python 3.11+
