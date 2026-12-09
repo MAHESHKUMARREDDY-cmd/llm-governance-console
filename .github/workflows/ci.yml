@@ -21,6 +21,8 @@ jobs:
 
       - name: Run backend tests
         working-directory: backend
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
         run: pytest tests -v
 
       - name: Set up Node.js
