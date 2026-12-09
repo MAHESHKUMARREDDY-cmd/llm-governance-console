@@ -1,12 +1,12 @@
 import os
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from enum import Enum as PyEnum
 from typing import Optional, List
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import Column, Float, Integer, String, Date, DateTime, create_engine, select, ForeignKey, Enum, Text, Boolean, JSON
 from sqlalchemy.orm import DeclarativeBase, Session, relationship
 
@@ -65,8 +65,8 @@ class OllamaServer(Base):
     cpu_cores = Column(Integer, nullable=True)
     memory_gb = Column(Float, nullable=True)
     storage_gb = Column(Float, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     models = relationship("OllamaModel", back_populates="server", cascade="all, delete-orphan")
     health_checks = relationship("HealthCheck", back_populates="server", cascade="all, delete-orphan")
@@ -85,8 +85,8 @@ class OllamaModel(Base):
     quantization_level = Column(String, nullable=True)
     status = Column(Enum(ModelStatus), default=ModelStatus.AVAILABLE)
     details = Column(JSON, nullable=True)
-    pulled_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    pulled_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     last_used_at = Column(DateTime, nullable=True)
 
     server = relationship("OllamaServer", back_populates="models")
@@ -102,8 +102,8 @@ class PaidLLMPlatform(Base):
     region = Column(String, nullable=True)
     config = Column(JSON, nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     subscriptions = relationship("Subscription", back_populates="platform", cascade="all, delete-orphan")
     api_keys = relationship("APIKey", back_populates="platform", cascade="all, delete-orphan")
@@ -126,8 +126,8 @@ class Subscription(Base):
     contract_end_date = Column(Date, nullable=True)
     billing_cycle = Column(String, default="monthly")
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     platform = relationship("PaidLLMPlatform", back_populates="subscriptions")
     usage_records = relationship("UsageRecord", back_populates="subscription", cascade="all, delete-orphan")
@@ -139,7 +139,7 @@ class UsageRecord(Base):
 
     id = Column(Integer, primary_key=True)
     subscription_id = Column(Integer, ForeignKey("subscriptions.id"), nullable=False)
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     tokens_consumed = Column(Integer, default=0)
     prompt_tokens = Column(Integer, default=0)
     completion_tokens = Column(Integer, default=0)
@@ -168,8 +168,8 @@ class APIKey(Base):
     last_used_at = Column(DateTime, nullable=True)
     is_active = Column(Boolean, default=True)
     created_by = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     platform = relationship("PaidLLMPlatform", back_populates="api_keys")
 
@@ -183,8 +183,8 @@ class User(Base):
     department = Column(String, nullable=True)
     role = Column(String, nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     assignments = relationship("UserAssignment", back_populates="user", cascade="all, delete-orphan")
 
@@ -195,7 +195,7 @@ class UserAssignment(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     subscription_id = Column(Integer, ForeignKey("subscriptions.id"), nullable=False)
-    assigned_at = Column(DateTime, default=datetime.utcnow)
+    assigned_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     revoked_at = Column(DateTime, nullable=True)
     is_active = Column(Boolean, default=True)
 
@@ -214,8 +214,8 @@ class GovernancePolicy(Base):
     applies_to_platforms = Column(JSON, nullable=True)
     applies_to_subscriptions = Column(JSON, nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 class Alert(Base):
@@ -233,7 +233,7 @@ class Alert(Base):
     is_acknowledged = Column(Boolean, default=False)
     acknowledged_by = Column(String, nullable=True)
     acknowledged_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class BackupJob(Base):
@@ -251,8 +251,8 @@ class BackupJob(Base):
     last_error = Column(Text, nullable=True)
     retention_days = Column(Integer, default=30)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 class VMProvider(str, PyEnum):
@@ -296,8 +296,8 @@ class VMHost(Base):
     gpu_info = Column(JSON, nullable=True)
     is_active = Column(Boolean, default=True)
     last_sync_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     vms = relationship("VirtualMachine", back_populates="host", cascade="all, delete-orphan")
     metrics = relationship("VMMetric", back_populates="host", cascade="all, delete-orphan")
@@ -322,8 +322,8 @@ class VirtualMachine(Base):
     tags = Column(JSON, nullable=True)
     description = Column(Text, nullable=True)
     auto_start = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     last_seen_at = Column(DateTime, nullable=True)
 
     host = relationship("VMHost", back_populates="vms")
@@ -340,7 +340,7 @@ class VMSnapshot(Base):
     description = Column(Text, nullable=True)
     size_bytes = Column(Integer, nullable=True)
     state = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     vm = relationship("VirtualMachine", back_populates="snapshots")
 
@@ -351,7 +351,7 @@ class VMMetric(Base):
     id = Column(Integer, primary_key=True)
     host_id = Column(Integer, ForeignKey("vm_hosts.id"), nullable=False)
     vm_id = Column(Integer, ForeignKey("virtual_machines.id"), nullable=True)
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     cpu_percent = Column(Float, nullable=True)
     memory_percent = Column(Float, nullable=True)
     disk_read_bytes = Column(Integer, nullable=True)
@@ -372,7 +372,7 @@ class HealthCheck(Base):
     server_id = Column(Integer, ForeignKey("ollama_servers.id"), nullable=False)
     status = Column(String, nullable=False)
     model_count = Column(Integer, nullable=False, default=0)
-    checked_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    checked_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     details = Column(Text, nullable=True)
     response_time_ms = Column(Integer, nullable=True)
     gpu_utilization = Column(Float, nullable=True)
@@ -380,6 +380,32 @@ class HealthCheck(Base):
     disk_utilization = Column(Float, nullable=True)
 
     server = relationship("OllamaServer", back_populates="health_checks")
+
+
+class LLMAsset(Base):
+    """Governance inventory record for private and commercial LLM assets."""
+
+    __tablename__ = "llm_assets"
+
+    id = Column(Integer, primary_key=True)
+    asset_id = Column(String, nullable=False, unique=True)
+    asset_type = Column(String, nullable=False)
+    provider = Column(String, nullable=False)
+    model_name = Column(String, nullable=False)
+    model_version = Column(String, nullable=True)
+    hosting_location = Column(String, nullable=True)
+    data_classification = Column(String, nullable=False, default="internal")
+    license_type = Column(String, nullable=True)
+    license_expiry = Column(Date, nullable=True)
+    owner_team = Column(String, nullable=False)
+    technical_owner = Column(String, nullable=False)
+    status = Column(String, nullable=False, default="active")
+    endpoint = Column(String, nullable=True)
+    context_limit = Column(Integer, nullable=True)
+    retention_policy = Column(String, nullable=True)
+    last_security_review = Column(Date, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 Base.metadata.create_all(engine)
@@ -403,8 +429,7 @@ class OllamaServerRead(OllamaServerCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class OllamaModelRead(BaseModel):
@@ -422,8 +447,7 @@ class OllamaModelRead(BaseModel):
     updated_at: datetime
     last_used_at: Optional[datetime]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class PaidLLMPlatformCreate(BaseModel):
@@ -440,8 +464,7 @@ class PaidLLMPlatformRead(PaidLLMPlatformCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SubscriptionCreate(BaseModel):
@@ -465,8 +488,7 @@ class SubscriptionRead(SubscriptionCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UsageRecordCreate(BaseModel):
@@ -486,8 +508,7 @@ class UsageRecordRead(UsageRecordCreate):
     id: int
     timestamp: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class APIKeyCreate(BaseModel):
@@ -515,8 +536,7 @@ class APIKeyRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserCreate(BaseModel):
@@ -532,8 +552,7 @@ class UserRead(UserCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserAssignmentCreate(BaseModel):
@@ -549,8 +568,7 @@ class UserAssignmentRead(BaseModel):
     revoked_at: Optional[datetime]
     is_active: bool
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class GovernancePolicyCreate(BaseModel):
@@ -568,8 +586,7 @@ class GovernancePolicyRead(GovernancePolicyCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AlertRead(BaseModel):
@@ -587,8 +604,7 @@ class AlertRead(BaseModel):
     acknowledged_at: Optional[datetime]
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class BackupJobCreate(BaseModel):
@@ -610,8 +626,7 @@ class BackupJobRead(BackupJobCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class HealthCheckRead(BaseModel):
@@ -626,8 +641,7 @@ class HealthCheckRead(BaseModel):
     memory_utilization: Optional[float]
     disk_utilization: Optional[float]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class VMHostCreate(BaseModel):
@@ -650,8 +664,7 @@ class VMHostRead(VMHostCreate):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class VirtualMachineCreate(BaseModel):
@@ -678,8 +691,7 @@ class VirtualMachineRead(VirtualMachineCreate):
     updated_at: datetime
     last_seen_at: Optional[datetime]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class VirtualMachineUpdate(BaseModel):
@@ -706,8 +718,7 @@ class VMSnapshotRead(VMSnapshotCreate):
     state: Optional[str]
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class VMMetricCreate(BaseModel):
@@ -727,8 +738,7 @@ class VMMetricRead(VMMetricCreate):
     id: int
     timestamp: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class VMDashboardSummary(BaseModel):
@@ -757,6 +767,45 @@ class DashboardSummary(BaseModel):
     total_hosts: int
 
 
+class LLMAssetCreate(BaseModel):
+    asset_id: str
+    asset_type: str
+    provider: str
+    model_name: str
+    model_version: Optional[str] = None
+    hosting_location: Optional[str] = None
+    data_classification: str = "internal"
+    license_type: Optional[str] = None
+    license_expiry: Optional[date] = None
+    owner_team: str
+    technical_owner: str
+    status: str = "active"
+    endpoint: Optional[str] = None
+    context_limit: Optional[int] = None
+    retention_policy: Optional[str] = None
+    last_security_review: Optional[date] = None
+
+
+class LLMAssetRead(LLMAssetCreate):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RouteRequest(BaseModel):
+    data_classification: str
+    requested_provider: Optional[str] = None
+
+
+class RouteDecision(BaseModel):
+    decision: str
+    reason: str
+    allowed_providers: List[str]
+    selected_provider: Optional[str] = None
+
+
 # ==================== API ENDPOINTS ====================
 
 app = FastAPI(title="LLM Governance Console", version="0.1.0")
@@ -769,9 +818,145 @@ app.add_middleware(
 )
 
 
+@app.on_event("startup")
+async def discover_configured_ollama_server():
+    with Session(engine) as session:
+        server = session.scalars(select(OllamaServer).where(OllamaServer.url == OLLAMA_URL)).first()
+        if server:
+            server_id = server.id
+            server_name = server.name
+        else:
+            server = OllamaServer(name="Local Ollama", url=OLLAMA_URL, description="Configured Ollama endpoint")
+            session.add(server)
+            session.commit()
+            session.refresh(server)
+            server_id = server.id
+            server_name = server.name
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            start = datetime.now(timezone.utc)
+            response = await client.get(f"{OLLAMA_URL}/api/tags")
+            response.raise_for_status()
+            payload = response.json()
+            response_time = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
+    except (httpx.HTTPError, ValueError):
+        with Session(engine) as session:
+            session.add(HealthCheck(server_id=server_id, status="offline", model_count=0, response_time_ms=0))
+            session.commit()
+        return
+
+    models_data = payload.get("models", [])
+    with Session(engine) as session:
+        existing = {
+            f"{model.name}:{model.tag or 'latest'}": model
+            for model in session.scalars(select(OllamaModel).where(OllamaModel.server_id == server_id)).all()
+        }
+        for model_data in models_data:
+            full_name = model_data.get("name", "")
+            if ":" in full_name:
+                model_name, tag = full_name.rsplit(":", 1)
+            else:
+                model_name, tag = full_name, "latest"
+            key = f"{model_name}:{tag}"
+            details = model_data.get("details", {})
+            if key in existing:
+                model = existing[key]
+                model.digest = model_data.get("digest")
+                model.size_bytes = model_data.get("size")
+                model.parameter_size = details.get("parameter_size")
+                model.quantization_level = details.get("quantization_level")
+                model.details = details
+                model.status = ModelStatus.AVAILABLE
+            else:
+                session.add(OllamaModel(
+                    server_id=server_id,
+                    name=model_name,
+                    tag=tag,
+                    digest=model_data.get("digest"),
+                    size_bytes=model_data.get("size"),
+                    parameter_size=details.get("parameter_size"),
+                    quantization_level=details.get("quantization_level"),
+                    details=details,
+                    status=ModelStatus.AVAILABLE,
+                ))
+        session.add(HealthCheck(server_id=server_id, status="online", model_count=len(models_data), response_time_ms=response_time))
+        session.commit()
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "llm-governance-console"}
+
+
+# --- LLM Governance Inventory and Routing ---
+@app.get("/api/inventory/assets", response_model=list[LLMAssetRead])
+def list_llm_assets(status: Optional[str] = None, provider: Optional[str] = None):
+    with Session(engine) as session:
+        query = select(LLMAsset).order_by(LLMAsset.provider, LLMAsset.model_name)
+        if status:
+            query = query.where(LLMAsset.status == status)
+        if provider:
+            query = query.where(LLMAsset.provider == provider)
+        return list(session.scalars(query).all())
+
+
+@app.post("/api/inventory/assets", response_model=LLMAssetRead, status_code=201)
+def create_llm_asset(data: LLMAssetCreate):
+    with Session(engine) as session:
+        existing = session.scalar(select(LLMAsset).where(LLMAsset.asset_id == data.asset_id))
+        if existing:
+            raise HTTPException(status_code=409, detail="asset_id already exists")
+        asset = LLMAsset(**data.model_dump())
+        session.add(asset)
+        session.commit()
+        session.refresh(asset)
+        return asset
+
+
+@app.get("/api/inventory/assets/{asset_id}", response_model=LLMAssetRead)
+def get_llm_asset(asset_id: str):
+    with Session(engine) as session:
+        asset = session.scalar(select(LLMAsset).where(LLMAsset.asset_id == asset_id))
+        if not asset:
+            raise HTTPException(status_code=404, detail="asset not found")
+        return asset
+
+
+@app.post("/api/governance/route", response_model=RouteDecision)
+def decide_route(data: RouteRequest):
+    """Apply the MVP data-placement policy before an LLM request is sent."""
+    classification = data.data_classification.strip().lower()
+    private_classes = {"confidential", "phi", "pii", "restricted"}
+    commercial_classes = {"public", "internal"}
+
+    if classification in private_classes:
+        allowed = ["ollama", "vllm", "private"]
+        reason = "Sensitive data must remain on an approved private deployment."
+    elif classification in commercial_classes:
+        allowed = ["ollama", "vllm", "private", "azure_openai", "commercial"]
+        reason = "This classification may use an approved private or commercial provider."
+    else:
+        return RouteDecision(
+            decision="blocked",
+            reason="Unknown data classification requires security review.",
+            allowed_providers=[],
+        )
+
+    requested = data.requested_provider.lower() if data.requested_provider else None
+    if requested and requested not in allowed:
+        return RouteDecision(
+            decision="blocked",
+            reason=f"Provider '{data.requested_provider}' is not approved for {classification} data.",
+            allowed_providers=allowed,
+        )
+
+    return RouteDecision(
+        decision="allowed",
+        reason=reason,
+        allowed_providers=allowed,
+        selected_provider=requested or ("private" if classification in private_classes else None),
+    )
 
 
 # --- VM Hosts ---
@@ -812,7 +997,7 @@ def update_vm_host(host_id: int, data: VMHostCreate):
             setattr(host, field, value)
         if data.password:
             host.password_encrypted = data.password
-        host.updated_at = datetime.utcnow()
+        host.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(host)
         return VMHostRead.model_validate(host, from_attributes=True)
@@ -835,7 +1020,7 @@ def sync_vm_host(host_id: int):
         host = session.get(VMHost, host_id)
         if not host:
             raise HTTPException(status_code=404, detail="Host not found")
-        host.last_sync_at = datetime.utcnow()
+        host.last_sync_at = datetime.now(timezone.utc)
         session.commit()
     return {"synced": True, "host": host.name, "provider": host.provider.value}
 
@@ -882,7 +1067,7 @@ def update_vm(vm_id: int, data: VirtualMachineUpdate):
             raise HTTPException(status_code=404, detail="VM not found")
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(vm, field, value)
-        vm.updated_at = datetime.utcnow()
+        vm.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(vm)
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
@@ -909,7 +1094,7 @@ def start_vm(vm_id: int):
         session.commit()
         # In production, call provider API to start VM
         vm.status = VMStatus.RUNNING
-        vm.last_seen_at = datetime.utcnow()
+        vm.last_seen_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(vm)
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
@@ -940,7 +1125,7 @@ def restart_vm(vm_id: int):
         session.commit()
         # In production, call provider API to restart VM
         vm.status = VMStatus.RUNNING
-        vm.last_seen_at = datetime.utcnow()
+        vm.last_seen_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(vm)
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
@@ -1087,10 +1272,10 @@ async def sync_ollama_models(server_id: int):
 
         try:
             async with httpx.AsyncClient(timeout=30) as client:
-                start = datetime.utcnow()
+                start = datetime.now(timezone.utc)
                 response = await client.get(f"{server.url}/api/tags")
                 response.raise_for_status()
-                response_time = int((datetime.utcnow() - start).total_seconds() * 1000)
+                response_time = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
                 payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             session.add(HealthCheck(
@@ -1124,7 +1309,7 @@ async def sync_ollama_models(server_id: int):
                 model.quantization_level = details.get("quantization_level")
                 model.details = details
                 model.status = ModelStatus.AVAILABLE
-                model.updated_at = datetime.utcnow()
+                model.updated_at = datetime.now(timezone.utc)
             else:
                 model = OllamaModel(
                     server_id=server_id,
@@ -1193,6 +1378,30 @@ def get_platform(platform_id: int):
         return PaidLLMPlatformRead.model_validate(platform, from_attributes=True)
 
 
+@app.patch("/api/platforms/{platform_id}", response_model=PaidLLMPlatformRead)
+def update_platform(platform_id: int, data: PaidLLMPlatformCreate):
+    with Session(engine) as session:
+        platform = session.get(PaidLLMPlatform, platform_id)
+        if not platform:
+            raise HTTPException(status_code=404, detail="Platform not found")
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(platform, field, value)
+        platform.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(platform)
+        return PaidLLMPlatformRead.model_validate(platform, from_attributes=True)
+
+
+@app.delete("/api/platforms/{platform_id}", status_code=204)
+def delete_platform(platform_id: int):
+    with Session(engine) as session:
+        platform = session.get(PaidLLMPlatform, platform_id)
+        if not platform:
+            raise HTTPException(status_code=404, detail="Platform not found")
+        session.delete(platform)
+        session.commit()
+
+
 # --- Subscriptions ---
 @app.get("/api/subscriptions", response_model=list[SubscriptionRead])
 def list_subscriptions(platform_id: Optional[int] = None, status: Optional[SubscriptionStatus] = None):
@@ -1237,10 +1446,20 @@ def update_subscription(sub_id: int, data: SubscriptionCreate):
 
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(subscription, field, value)
-        subscription.updated_at = datetime.utcnow()
+        subscription.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(subscription)
         return SubscriptionRead.model_validate(subscription, from_attributes=True)
+
+
+@app.delete("/api/subscriptions/{sub_id}", status_code=204)
+def delete_subscription(sub_id: int):
+    with Session(engine) as session:
+        subscription = session.get(Subscription, sub_id)
+        if not subscription:
+            raise HTTPException(status_code=404, detail="Subscription not found")
+        session.delete(subscription)
+        session.commit()
 
 
 # --- Usage Records ---
@@ -1297,6 +1516,16 @@ def create_api_key(platform_id: int, data: APIKeyCreate):
         return APIKeyRead.model_validate(api_key, from_attributes=True)
 
 
+@app.delete("/api/platforms/{platform_id}/api-keys/{key_id}", status_code=204)
+def delete_api_key(platform_id: int, key_id: int):
+    with Session(engine) as session:
+        api_key = session.get(APIKey, key_id)
+        if not api_key or api_key.platform_id != platform_id:
+            raise HTTPException(status_code=404, detail="API key not found")
+        session.delete(api_key)
+        session.commit()
+
+
 # --- Users ---
 @app.get("/api/users", response_model=list[UserRead])
 def list_users(active_only: bool = True):
@@ -1321,7 +1550,42 @@ def create_user(data: UserCreate):
         return UserRead.model_validate(user, from_attributes=True)
 
 
+@app.patch("/api/users/{user_id}", response_model=UserRead)
+def update_user(user_id: int, data: UserCreate):
+    with Session(engine) as session:
+        user = session.get(User, user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        duplicate = session.scalars(select(User).where(User.email == data.email, User.id != user_id)).first()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Email already exists")
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(user, field, value)
+        user.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(user)
+        return UserRead.model_validate(user, from_attributes=True)
+
+
+@app.delete("/api/users/{user_id}", status_code=204)
+def delete_user(user_id: int):
+    with Session(engine) as session:
+        user = session.get(User, user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        # Keep historical assignments, but remove the user from active listings.
+        user.is_active = False
+        user.updated_at = datetime.now(timezone.utc)
+        session.commit()
+
+
 # --- User Assignments ---
+@app.get("/api/users/assignments", response_model=list[UserAssignmentRead])
+def list_all_user_assignments():
+    with Session(engine) as session:
+        return session.scalars(select(UserAssignment).order_by(UserAssignment.id)).all()
+
+
 @app.get("/api/users/{user_id}/assignments", response_model=list[UserAssignmentRead])
 def list_user_assignments(user_id: int):
     with Session(engine) as session:
@@ -1363,13 +1627,13 @@ def revoke_assignment(assignment_id: int):
         if not assignment:
             raise HTTPException(status_code=404, detail="Assignment not found")
         assignment.is_active = False
-        assignment.revoked_at = datetime.utcnow()
+        assignment.revoked_at = datetime.now(timezone.utc)
         subscription = session.get(Subscription, assignment.subscription_id)
         if subscription:
             subscription.seats_active = session.scalars(
                 select(UserAssignment)
                 .where(UserAssignment.subscription_id == assignment.subscription_id, UserAssignment.is_active == True)
-            ).all().__len__() - 1
+            ).all().__len__()
         session.commit()
 
 
@@ -1410,7 +1674,7 @@ def acknowledge_alert(alert_id: int, acknowledged_by: str):
             raise HTTPException(status_code=404, detail="Alert not found")
         alert.is_acknowledged = True
         alert.acknowledged_by = acknowledged_by
-        alert.acknowledged_at = datetime.utcnow()
+        alert.acknowledged_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(alert)
         return AlertRead.model_validate(alert, from_attributes=True)
@@ -1459,9 +1723,9 @@ async def run_health_check(server_id: int):
 
         try:
             async with httpx.AsyncClient(timeout=10) as client:
-                start = datetime.utcnow()
+                start = datetime.now(timezone.utc)
                 response = await client.get(f"{server.url}/api/tags")
-                response_time = int((datetime.utcnow() - start).total_seconds() * 1000)
+                response_time = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
                 response.raise_for_status()
                 payload = response.json()
 
@@ -1505,7 +1769,7 @@ def dashboard():
 
     monthly_cost = sum(item.monthly_cost for item in subscriptions)
     entitled = sum(item.seats_entitled for item in subscriptions)
-    active = sum(item.seats_active for item in subscriptions)
+    active = sum(max(0, item.seats_active) for item in subscriptions)
     utilization = round((active / entitled * 100) if entitled else 0, 1)
 
     return DashboardSummary(
@@ -1532,27 +1796,28 @@ def license_utilization_report():
 
     report = []
     for sub in subscriptions:
-        utilization = round((sub.seats_active / sub.seats_entitled * 100) if sub.seats_entitled else 0, 1)
+        seats_active = max(0, sub.seats_active)
+        utilization = round((seats_active / sub.seats_entitled * 100) if sub.seats_entitled else 0, 1)
         status = "underutilized" if utilization < 50 else "optimal" if utilization < 90 else "overutilized"
         report.append({
             "subscription_id": sub.id,
             "product": sub.product,
             "tier": sub.tier,
             "seats_entitled": sub.seats_entitled,
-            "seats_active": sub.seats_active,
+            "seats_active": seats_active,
             "utilization_percent": utilization,
             "status": status,
             "monthly_cost": sub.monthly_cost,
             "renewal_date": sub.renewal_date.isoformat() if sub.renewal_date else None,
         })
 
-    return {"report": report, "generated_at": datetime.utcnow().isoformat()}
+    return {"report": report, "generated_at": datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/api/reports/usage-summary")
 def usage_summary_report(days: int = 30):
     from datetime import timedelta
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     with Session(engine) as session:
         records = session.scalars(
@@ -1589,13 +1854,28 @@ def usage_summary_report(days: int = 30):
             **data
         })
 
-    return {"period_days": days, "summary": summary, "generated_at": datetime.utcnow().isoformat()}
+    totals = {
+        "total_api_calls": sum(item["api_calls"] for item in summary),
+        "total_tokens": sum(item["tokens"] for item in summary),
+        # Latency and failures are not yet captured by UsageRecord. Keep the
+        # fields explicit so clients do not crash or mistake missing data for
+        # an unavailable report.
+        "avg_latency_ms": 0.0,
+        "error_rate": 0.0,
+        "cost_estimate": sum(item["cost"] for item in summary),
+    }
+    return {
+        "period_days": days,
+        "summary": totals,
+        "by_subscription": summary,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @app.get("/api/reports/upcoming-renewals")
 def upcoming_renewals_report(days: int = 90):
     from datetime import timedelta
-    cutoff = datetime.utcnow() + timedelta(days=days)
+    cutoff = datetime.now(timezone.utc) + timedelta(days=days)
 
     with Session(engine) as session:
         subscriptions = session.scalars(
@@ -1604,7 +1884,7 @@ def upcoming_renewals_report(days: int = 90):
 
     report = []
     for sub in subscriptions:
-        days_until = (sub.renewal_date - datetime.utcnow().date()).days
+        days_until = (sub.renewal_date - datetime.now(timezone.utc).date()).days
         report.append({
             "subscription_id": sub.id,
             "product": sub.product,
@@ -1615,5 +1895,5 @@ def upcoming_renewals_report(days: int = 90):
             "seats_entitled": sub.seats_entitled,
         })
 
-    return {"report": report, "generated_at": datetime.utcnow().isoformat()}
+    return {"report": report, "generated_at": datetime.now(timezone.utc).isoformat()}
 

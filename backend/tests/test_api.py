@@ -21,6 +21,46 @@ def test_health():
     assert response.json()["status"] == "ok"
 
 
+def test_governed_inventory_and_routing():
+    asset_id = f"private-llama-{uuid.uuid4().hex[:8]}"
+    asset = client.post("/api/inventory/assets", json={
+        "asset_id": asset_id,
+        "asset_type": "local_model",
+        "provider": "ollama",
+        "model_name": "llama3.1:8b",
+        "model_version": "q4_K_M",
+        "hosting_location": "air-gapped-dc-01",
+        "data_classification": "phi",
+        "license_type": "open-weight",
+        "owner_team": "Clinical AI",
+        "technical_owner": "platform@example.com",
+    })
+    assert asset.status_code == 201
+    assert asset.json()["asset_id"] == asset_id
+
+    listed = client.get("/api/inventory/assets?provider=ollama")
+    assert listed.status_code == 200
+    assert any(item["asset_id"] == asset_id for item in listed.json())
+
+    allowed = client.post("/api/governance/route", json={
+        "data_classification": "phi",
+        "requested_provider": "azure_openai",
+    })
+    assert allowed.status_code == 200
+    assert allowed.json()["decision"] == "blocked"
+
+    private = client.post("/api/governance/route", json={
+        "data_classification": "phi",
+        "requested_provider": "ollama",
+    })
+    assert private.json()["decision"] == "allowed"
+
+    unknown = client.post("/api/governance/route", json={
+        "data_classification": "unclassified",
+    })
+    assert unknown.json()["decision"] == "blocked"
+
+
 def test_create_and_list_subscription():
     platform = client.post("/api/platforms", json={
         "platform": "azure_openai",
@@ -108,6 +148,17 @@ def test_user_and_assignment():
 
     revoke = client.delete(f"/api/assignments/{assignment.json()['id']}")
     assert revoke.status_code == 204
+    refreshed_sub = client.get(f"/api/subscriptions/{sub_id}")
+    assert refreshed_sub.json()["seats_active"] == 0
+
+    updated = client.patch(f"/api/users/{user_id}", json={
+        "email": user.json()["email"],
+        "name": "Updated Test User",
+        "department": "Platform",
+        "role": "Admin",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Updated Test User"
 
 
 def test_api_keys():
@@ -130,6 +181,7 @@ def test_api_keys():
     keys = client.get(f"/api/platforms/{platform_id}/api-keys")
     assert keys.status_code == 200
     assert len(keys.json()) == 1
+    assert client.delete(f"/api/platforms/{platform_id}/api-keys/{key.json()['id']}").status_code == 204
 
 
 def test_governance_policies():
@@ -165,7 +217,8 @@ def test_reports():
 
     usage_report = client.get("/api/reports/usage-summary")
     assert usage_report.status_code == 200
-    assert "summary" in usage_report.json()
+    assert set(("total_api_calls", "total_tokens", "avg_latency_ms", "error_rate", "cost_estimate")) <= usage_report.json()["summary"].keys()
+    assert "by_subscription" in usage_report.json()
 
     renewal_report = client.get("/api/reports/upcoming-renewals")
     assert renewal_report.status_code == 200
