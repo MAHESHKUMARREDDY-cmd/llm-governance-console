@@ -11,6 +11,7 @@ const tabs = [
   { id: "reports", label: "Reports", icon: "📈" },
   { id: "vm", label: "VM Management", icon: "🖥️" },
   { id: "settings", label: "Settings", icon: "⚙️" },
+  { id: "feature-preview", label: "Feature Preview", icon: "📝" },
 ];
 
 export function DashboardLayout() {

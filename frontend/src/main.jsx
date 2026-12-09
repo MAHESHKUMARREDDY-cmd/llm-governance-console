@@ -26,6 +26,7 @@ function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/vm" element={<VMDashboard />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/feature-preview" element={<FeaturePreview />} />
           </Route>
         </Routes>
         <Toaster />
@@ -45,6 +46,7 @@ const APIKeys = React.lazy(() => import("./pages/APIKeys").then(m => ({ default:
 const Reports = React.lazy(() => import("./pages/Reports").then(m => ({ default: m.Reports })));
 const VMDashboard = React.lazy(() => import("./pages/VMDashboard").then(m => ({ default: m.VMDashboard })));
 const Settings = React.lazy(() => import("./pages/Settings").then(m => ({ default: m.Settings })));
+const FeaturePreview = React.lazy(() => import("./pages/FeaturePreview").then(m => ({ default: m.FeaturePreview })));
 
 createRoot(document.getElementById("root")).render(
   <React.Suspense fallback={<div className="flex items-center justify-center h-screen">Loading...</div>}>
