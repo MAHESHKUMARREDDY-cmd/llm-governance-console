@@ -6,8 +6,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./styles.css";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { installApiInterceptor } from "@/lib/demoApi";
 
-const API = "http://127.0.0.1:8000";
+installApiInterceptor();
 
 function App() {
   return (

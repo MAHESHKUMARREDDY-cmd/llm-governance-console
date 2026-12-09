@@ -1,7 +1,9 @@
 from datetime import date, datetime, timedelta
+import os
 import uuid
 from fastapi.testclient import TestClient
 
+os.environ.setdefault("AUTH_ENABLED", "false")
 from app.main import app
 
 client = TestClient(app)

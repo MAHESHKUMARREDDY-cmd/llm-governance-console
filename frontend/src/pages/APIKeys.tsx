@@ -40,7 +40,7 @@ export function APIKeys() {
   const [keys, setKeys] = useState<APIKey[]>([]);
   const [showDialog, setShowDialog] = useState(false);
   const [form, setForm] = useState({
-    name: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: ""
+    name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: ""
   });
 
   useEffect(() => {
@@ -67,7 +67,7 @@ export function APIKeys() {
       })
     });
     setShowDialog(false);
-    setForm({ name: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" });
+    setForm({ name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" });
     fetchKeys();
   };
 
@@ -84,7 +84,7 @@ export function APIKeys() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">API Keys</h1>
-          <p className="text-muted-foreground mt-1">Manage API key metadata (secrets not stored)</p>
+          <p className="text-muted-foreground mt-1">Secrets are encrypted at rest and never returned after creation.</p>
         </div>
       </div>
 
@@ -140,8 +140,12 @@ export function APIKeys() {
                         <Input value={form.name} onChange={e => setForm({...form, name: e.target.value})} placeholder="Production Key" required />
                       </div>
                       <div className="grid gap-2">
+                        <label className="text-sm font-medium">Secret</label>
+                        <Input type="password" value={form.secret} onChange={e => setForm({...form, secret: e.target.value})} placeholder="Paste secret once; it will be encrypted" required minLength={8} />
+                      </div>
+                      <div className="grid gap-2">
                         <label className="text-sm font-medium">Key Prefix (first 12+ chars)</label>
-                        <Input value={form.key_prefix} onChange={e => setForm({...form, key_prefix: e.target.value})} placeholder="sk-proj-abc123def456" required />
+                        <Input value={form.key_prefix} onChange={e => setForm({...form, key_prefix: e.target.value})} placeholder="Auto-derived when blank" />
                       </div>
                       <div className="grid gap-2">
                         <label className="text-sm font-medium">Description</label>
@@ -163,7 +167,7 @@ export function APIKeys() {
                       </div>
                     </div>
                     <DialogFooter>
-                      <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ name: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" }); }}>Cancel</Button>
+                      <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" }); }}>Cancel</Button>
                       <Button type="submit">Add</Button>
                     </DialogFooter>
                   </form>

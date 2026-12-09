@@ -1,0 +1,128 @@
+const demoMode = import.meta.env.VITE_DEMO_MODE === "true";
+
+const state = {
+  hosts: [{ id: 1, name: "llm-gpu-node", provider: "libvirt", endpoint: "qemu:///system", username: null, cpu_cores: 32, memory_gb: 128, storage_gb: 2048, is_active: true, last_sync_at: new Date().toISOString(), created_at: new Date().toISOString() }],
+  vms: [
+    { id: 1, host_id: 1, name: "ollama-prod", uuid: "demo-ollama-prod", status: "running", vcpu: 8, memory_mb: 32768, disk_gb: 250, os_type: "linux", os_version: "Ubuntu 24.04", ip_address: "192.168.122.20", auto_start: true, created_at: new Date().toISOString(), last_seen_at: new Date().toISOString() },
+    { id: 2, host_id: 1, name: "governance-worker", uuid: "demo-governance-worker", status: "stopped", vcpu: 4, memory_mb: 16384, disk_gb: 120, os_type: "linux", os_version: "Ubuntu 24.04", ip_address: "192.168.122.21", auto_start: false, created_at: new Date().toISOString(), last_seen_at: null },
+  ],
+  snapshots: [{ id: 1, vm_id: 1, name: "golden-baseline", description: "Validated air-gapped baseline", size_bytes: 0, state: "shutoff", created_at: new Date().toISOString() }],
+  platforms: [
+    { id: 1, platform: "azure_openai", account_name: "Enterprise Azure", endpoint_url: "https://example.openai.azure.com", region: "eastus", is_active: true, created_at: new Date().toISOString() },
+    { id: 2, platform: "ollama", account_name: "Air-gapped Ollama", endpoint_url: "http://localhost:11434", region: "local", is_active: true, created_at: new Date().toISOString() },
+  ],
+  subscriptions: [{ id: 1, platform_id: 1, product: "Azure OpenAI", tier: "Enterprise", seats_entitled: 100, seats_active: 87, monthly_cost: 3180, currency: "USD", renewal_date: "2027-06-30", billing_cycle: "monthly", status: "active", notes: "Demo subscription", created_at: new Date().toISOString() }],
+  users: [{ id: 1, email: "admin@example.com", name: "Demo Administrator", department: "Platform Engineering", role: "admin", is_active: true, created_at: new Date().toISOString() }],
+  assignments: [],
+  apiKeys: [{ id: 1, platform_id: 1, name: "Azure production", key_prefix: "demo-key", scopes: ["chat", "embeddings"], rate_limit: 1000, expires_at: null, is_active: true, created_at: new Date().toISOString() }],
+};
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "X-Demo-Mode": "true" } });
+const bodyOf = async (init) => {
+  try { return init?.body ? JSON.parse(init.body) : {}; } catch { return {}; }
+};
+
+function vmDashboard() {
+  const running = state.vms.filter((vm) => vm.status === "running").length;
+  return { total_hosts: state.hosts.length, total_vms: state.vms.length, running_vms: running, stopped_vms: state.vms.length - running, total_vcpu: state.vms.reduce((n, vm) => n + (vm.vcpu || 0), 0), total_memory_gb: state.vms.reduce((n, vm) => n + (vm.memory_mb || 0), 0) / 1024, total_disk_gb: state.vms.reduce((n, vm) => n + (vm.disk_gb || 0), 0), providers: { libvirt: state.hosts.length } };
+}
+
+export async function demoFetch(input, init = {}) {
+  const url = new URL(typeof input === "string" ? input : input.url, window.location.origin);
+  const path = url.pathname;
+  const method = (init.method || (typeof input !== "string" ? input.method : "GET") || "GET").toUpperCase();
+  const payload = await bodyOf(init);
+
+  if (path === "/api/health") return json({ status: "ok", service: "llm-governance-console", demo: true });
+  if (path === "/api/system/capabilities") return json({ telemetry: { enabled: false, status: "disabled", policy: "Demo mode emits no analytics." }, air_gap: { ready: true, database_local: true, integrations_local: true }, ollama: { status: "online", configured: true }, mcp: { status: "online", configured: true } });
+  if (path === "/api/vm/dashboard") return json(vmDashboard());
+  if (path === "/api/vm/hosts") return json(state.hosts);
+  if (path === "/api/vm/vms") return json(state.vms);
+  if (path === "/api/vm/metrics") return json([]);
+  if (path.match(/^\/api\/vm\/vms\/\d+\/snapshots$/)) {
+    const vmId = Number(path.split("/")[4]);
+    return json(state.snapshots.filter((snapshot) => snapshot.vm_id === vmId));
+  }
+
+  if (path === "/api/dashboard") return json({ total_cost: 12480, monthly_cost: 3180, total_tokens: 18400000, active_users: 87, active_subscriptions: 6, local_models: 9, cost_trend: [], usage_trend: [], platform_costs: [] });
+  if (path === "/api/alerts") return json([]);
+  if (path === "/api/platforms") {
+    if (method === "POST") { const item = { ...payload, id: Date.now(), is_active: true, created_at: new Date().toISOString() }; state.platforms.push(item); return json(item, 201); }
+    return json(state.platforms);
+  }
+  const platformKeys = path.match(/^\/api\/platforms\/(\d+)\/api-keys(?:\/(\d+))?$/);
+  if (platformKeys) {
+    const platformId = Number(platformKeys[1]);
+    if (method === "POST") { const item = { id: Date.now(), platform_id: platformId, name: payload.name, key_prefix: payload.key_prefix || "demo-key", scopes: payload.scopes || [], rate_limit: payload.rate_limit || null, expires_at: payload.expires_at || null, is_active: true, created_at: new Date().toISOString() }; state.apiKeys.push(item); return json(item, 201); }
+    if (method === "DELETE") { state.apiKeys = state.apiKeys.filter((item) => item.id !== Number(platformKeys[2])); return json({}); }
+    return json(state.apiKeys.filter((item) => item.platform_id === platformId));
+  }
+  if (path === "/api/subscriptions") {
+    if (method === "POST") { const item = { ...payload, id: Date.now(), status: "active", created_at: new Date().toISOString() }; state.subscriptions.push(item); return json(item, 201); }
+    return json(state.subscriptions);
+  }
+  if (path === "/api/users") {
+    if (method === "POST") { const item = { ...payload, id: Date.now(), is_active: true, created_at: new Date().toISOString() }; state.users.push(item); return json(item, 201); }
+    return json(state.users);
+  }
+  if (path === "/api/users/assignments") return json(state.assignments);
+  const userAssignments = path.match(/^\/api\/users\/(\d+)\/assignments$/);
+  if (userAssignments && method === "POST") { const item = { ...payload, id: Date.now(), user_id: Number(userAssignments[1]), assigned_at: new Date().toISOString(), is_active: true }; state.assignments.push(item); return json(item, 201); }
+  if (path === "/api/reports/license-utilization") return json([{ platform: "Azure OpenAI", product: "Enterprise", seats_entitled: 100, seats_active: 87, utilization_percent: 87 }]);
+  if (path === "/api/reports/usage-summary") return json([]);
+  if (path === "/api/reports/upcoming-renewals") return json([]);
+  if (path === "/api/ollama/servers") return json([{ id: 1, name: "Local Ollama", url: "http://localhost:11434", description: "Demo local endpoint", is_active: true, gpu_info: { name: "NVIDIA A10" }, cpu_cores: 32, memory_gb: 128, storage_gb: 2048, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }]);
+  if (path.match(/^\/api\/ollama\/servers\/\d+\/models$/)) return json([{ id: 1, server_id: 1, name: "llama3.2", tag: "latest", status: "available", size_bytes: 4200000000, parameter_size: "8B", quantization_level: "Q4_K_M", details: {}, pulled_at: new Date().toISOString(), updated_at: new Date().toISOString(), last_used_at: new Date().toISOString() }]);
+
+  if (path === "/api/vms/create" && method === "POST") {
+    const vm = { id: Date.now(), host_id: 1, name: payload.name, uuid: `demo-${payload.name}`, status: "running", vcpu: 4, memory_mb: 16384, disk_gb: 120, os_type: "linux", os_version: "Ubuntu 24.04", ip_address: null, auto_start: true, created_at: new Date().toISOString(), last_seen_at: new Date().toISOString() };
+    state.vms.push(vm);
+    return json({ name: vm.name, template: payload.template, status: "running", output: "demo virt-clone and virsh start completed" }, 201);
+  }
+  const orchestration = path.match(/^\/api\/vms\/([^/]+)\/(power|backups|backup|restore)$/);
+  if (orchestration) {
+    const [, name, operation] = orchestration;
+    const vm = state.vms.find((item) => item.name === name);
+    if (operation === "backups" && method === "GET") return json({ name, backups: state.snapshots.filter((item) => item.vm_id === vm?.id).map((item) => item.name) });
+    if (operation === "power" && method === "POST") {
+      const status = payload.action === "start" || payload.action === "reboot" ? "running" : "stopped";
+      if (vm) vm.status = status;
+      return json({ name, action: payload.action, status: "accepted", output: "demo virsh command completed" });
+    }
+    if (operation === "backup" && method === "POST") {
+      if (vm) state.snapshots.push({ id: Date.now(), vm_id: vm.id, name: payload.snapshot, description: payload.description || "", size_bytes: 0, state: vm.status, created_at: new Date().toISOString() });
+      return json({ name, snapshot: payload.snapshot, status: "created", output: "demo atomic snapshot completed" }, 201);
+    }
+    if (operation === "restore" && method === "POST") return json({ name, snapshot: payload.snapshot, status: "restored", output: "demo snapshot revert completed" });
+  }
+
+  if (path.match(/^\/api\/vm\/vms\/\d+\/(start|stop|restart)$/) && method === "POST") {
+    const [, id, action] = path.match(/^\/api\/vm\/vms\/(\d+)\/(start|stop|restart)$/);
+    const vm = state.vms.find((item) => item.id === Number(id));
+    if (vm) vm.status = action === "stop" ? "stopped" : "running";
+    return json(vm || {}, 200);
+  }
+  return json([], 200);
+}
+
+export function installApiInterceptor() {
+  const nativeFetch = window.fetch.bind(window);
+  const configuredToken = import.meta.env.VITE_API_TOKEN;
+  window.fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url, window.location.origin);
+    if (!url.pathname.startsWith("/api/")) return nativeFetch(input, init);
+    const requestInit = configuredToken
+      ? { ...init, headers: { ...(init?.headers || {}), Authorization: `Bearer ${configuredToken}` } }
+      : init;
+    if (demoMode) return demoFetch(input, requestInit);
+    try {
+      const response = await nativeFetch(input, requestInit);
+      if (response.status < 500) return response;
+      return demoFetch(input, requestInit);
+    } catch {
+      return demoFetch(input, requestInit);
+    }
+  };
+}
+
+export const isDemoMode = demoMode;

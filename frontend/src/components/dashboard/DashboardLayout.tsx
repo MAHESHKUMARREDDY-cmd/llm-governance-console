@@ -22,6 +22,9 @@ export function DashboardLayout() {
             <span className="text-2xl">🦙</span>
             <span>LLM Governance</span>
           </NavLink>
+          {import.meta.env.VITE_DEMO_MODE === "true" && (
+            <span className="text-xs text-amber-600" title="Using local simulated data">Demo Mode</span>
+          )}
         </div>
         <ul className="nav-list">
           {tabs.map((tab) => (

@@ -6,6 +6,10 @@ $FrontendRoot = Join-Path $ProjectRoot "frontend"
 $PythonExe = Join-Path $BackendRoot ".venv\Scripts\python.exe"
 $LogRoot = Join-Path $ProjectRoot ".dev-logs"
 
+# The local launcher is intentionally development-only. Production must keep
+# AUTH_ENABLED=true and provide managed bearer tokens.
+$env:AUTH_ENABLED = "false"
+
 function Test-PortListening([int] $Port) {
     return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 }

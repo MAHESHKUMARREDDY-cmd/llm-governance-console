@@ -1,20 +1,42 @@
 import os
+import ipaddress
 from datetime import datetime, date, timezone
 from enum import Enum as PyEnum
 from typing import Optional, List
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from sqlalchemy import Column, Float, Integer, String, Date, DateTime, create_engine, select, ForeignKey, Enum, Text, Boolean, JSON
 from sqlalchemy.orm import DeclarativeBase, Session, relationship
 from urllib.parse import urlparse
+from cryptography.fernet import Fernet, InvalidToken
+
+from .libvirt import LibvirtDisabled, LibvirtError, libvirt_service, validate_name
+from .security import current_user, require_admin
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./llm_governance.db")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "").rstrip("/")
 TELEMETRY_ENABLED = os.getenv("LLM_TELEMETRY_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+SECRET_KEY = os.getenv("LLM_SECRET_KEY", "")
+_fernet = Fernet(SECRET_KEY.encode()) if SECRET_KEY else None
+
+
+def encrypt_secret(value: str) -> str:
+    if _fernet is None:
+        raise RuntimeError("LLM_SECRET_KEY must be configured before storing secrets")
+    return _fernet.encrypt(value.encode()).decode()
+
+
+def decrypt_secret(value: str) -> str:
+    if _fernet is None:
+        raise RuntimeError("LLM_SECRET_KEY must be configured before reading secrets")
+    try:
+        return _fernet.decrypt(value.encode()).decode()
+    except InvalidToken as exc:
+        raise RuntimeError("Stored secret cannot be decrypted") from exc
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
 
@@ -425,6 +447,23 @@ class OllamaServerCreate(BaseModel):
     memory_gb: Optional[float] = None
     storage_gb: Optional[float] = None
 
+    @field_validator("url")
+    @classmethod
+    def validate_local_ollama_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in {"http", "https"} or not host:
+            raise ValueError("Ollama URL must use http/https and include a host")
+        if host in {"localhost", "host.docker.internal"}:
+            return value.rstrip("/")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ValueError("Ollama URL must target a local or private address") from exc
+        if not (address.is_private or address.is_loopback or address.is_link_local):
+            raise ValueError("Ollama URL must target a local or private address")
+        return value.rstrip("/")
+
 
 class OllamaServerRead(OllamaServerCreate):
     id: int
@@ -466,6 +505,17 @@ class PaidLLMPlatformRead(PaidLLMPlatformCreate):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("config", mode="before")
+    @classmethod
+    def redact_sensitive_config(cls, value: Optional[dict]) -> Optional[dict]:
+        if not isinstance(value, dict):
+            return value
+        sensitive = ("key", "secret", "token", "password", "webhook", "credential")
+        return {
+            key: ("[REDACTED]" if any(term in key.lower() for term in sensitive) else item)
+            for key, item in value.items()
+        }
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -516,7 +566,8 @@ class UsageRecordRead(UsageRecordCreate):
 
 class APIKeyCreate(BaseModel):
     name: str
-    key_prefix: str
+    secret: Optional[str] = Field(default=None, min_length=8, max_length=4096)
+    key_prefix: Optional[str] = Field(default=None, max_length=16)
     description: Optional[str] = None
     scopes: Optional[List[str]] = None
     rate_limit: Optional[int] = None
@@ -648,7 +699,7 @@ class HealthCheckRead(BaseModel):
 
 
 class VMHostCreate(BaseModel):
-    name: str
+    name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
     provider: VMProvider
     endpoint: Optional[str] = None
     username: Optional[str] = None
@@ -660,7 +711,16 @@ class VMHostCreate(BaseModel):
     gpu_info: Optional[dict] = None
 
 
-class VMHostRead(VMHostCreate):
+class VMHostRead(BaseModel):
+    name: str
+    provider: VMProvider
+    endpoint: Optional[str] = None
+    username: Optional[str] = None
+    ssh_key_path: Optional[str] = None
+    cpu_cores: Optional[int] = None
+    memory_gb: Optional[float] = None
+    storage_gb: Optional[float] = None
+    gpu_info: Optional[dict] = None
     id: int
     is_active: bool
     last_sync_at: Optional[datetime]
@@ -672,7 +732,7 @@ class VMHostRead(VMHostCreate):
 
 class VirtualMachineCreate(BaseModel):
     host_id: int
-    name: str
+    name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
     vcpu: Optional[int] = None
     memory_mb: Optional[int] = None
     disk_gb: Optional[float] = None
@@ -698,7 +758,7 @@ class VirtualMachineRead(VirtualMachineCreate):
 
 
 class VirtualMachineUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, pattern=r"^[a-zA-Z0-9_-]+$", max_length=64)
     vcpu: Optional[int] = None
     memory_mb: Optional[int] = None
     disk_gb: Optional[float] = None
@@ -711,7 +771,7 @@ class VirtualMachineUpdate(BaseModel):
 
 class VMSnapshotCreate(BaseModel):
     vm_id: int
-    name: str
+    name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
     description: Optional[str] = None
 
 
@@ -809,15 +869,37 @@ class RouteDecision(BaseModel):
     selected_provider: Optional[str] = None
 
 
+class VMProvisionRequest(BaseModel):
+    template: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
+    name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
+
+
+class VMPowerRequest(BaseModel):
+    action: str = Field(pattern=r"^(start|shutdown|force-stop|reboot)$")
+
+
+class VMSnapshotRequest(BaseModel):
+    snapshot: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
+    description: str = Field(default="", max_length=500)
+
+
+class VMRestoreRequest(BaseModel):
+    snapshot: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", min_length=1, max_length=64)
+
+
 # ==================== API ENDPOINTS ====================
 
-app = FastAPI(title="LLM Governance Console", version="0.1.0")
+app = FastAPI(
+    title="LLM Governance Console",
+    version="0.2.0",
+    dependencies=[Depends(current_user)],
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -954,7 +1036,7 @@ def list_llm_assets(status: Optional[str] = None, provider: Optional[str] = None
         return list(session.scalars(query).all())
 
 
-@app.post("/api/inventory/assets", response_model=LLMAssetRead, status_code=201)
+@app.post("/api/inventory/assets", response_model=LLMAssetRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_llm_asset(data: LLMAssetCreate):
     with Session(engine) as session:
         existing = session.scalar(select(LLMAsset).where(LLMAsset.asset_id == data.asset_id))
@@ -1012,6 +1094,60 @@ def decide_route(data: RouteRequest):
     )
 
 
+# --- Libvirt VM orchestration ---
+def _libvirt_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, LibvirtDisabled):
+        return HTTPException(status_code=503, detail="Libvirt integration is disabled")
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=422, detail=str(exc))
+    return HTTPException(status_code=502, detail="Libvirt operation failed")
+
+
+@app.post("/api/vms/create", status_code=201, dependencies=[Depends(require_admin)])
+def provision_libvirt_vm(data: VMProvisionRequest):
+    try:
+        result = libvirt_service.provision(data.template, data.name)
+    except (LibvirtDisabled, LibvirtError, ValueError) as exc:
+        raise _libvirt_error(exc) from exc
+    return {"name": data.name, "template": data.template, "status": "running", "output": result.stdout}
+
+
+@app.post("/api/vms/{name}/power", dependencies=[Depends(require_admin)])
+def power_libvirt_vm(name: str, data: VMPowerRequest):
+    try:
+        result = libvirt_service.power(validate_name(name, "VM name"), data.action)  # type: ignore[arg-type]
+    except (LibvirtDisabled, LibvirtError, ValueError) as exc:
+        raise _libvirt_error(exc) from exc
+    return {"name": name, "action": data.action, "status": "accepted", "output": result.stdout}
+
+
+@app.get("/api/vms/{name}/backups")
+def list_libvirt_backups(name: str):
+    try:
+        snapshots = libvirt_service.list_backups(validate_name(name, "VM name"))
+    except (LibvirtDisabled, LibvirtError, ValueError) as exc:
+        raise _libvirt_error(exc) from exc
+    return {"name": name, "backups": snapshots}
+
+
+@app.post("/api/vms/{name}/backup", status_code=201, dependencies=[Depends(require_admin)])
+def backup_libvirt_vm(name: str, data: VMSnapshotRequest):
+    try:
+        result = libvirt_service.backup(validate_name(name, "VM name"), data.snapshot, data.description)
+    except (LibvirtDisabled, LibvirtError, ValueError) as exc:
+        raise _libvirt_error(exc) from exc
+    return {"name": name, "snapshot": data.snapshot, "status": "created", "output": result.stdout}
+
+
+@app.post("/api/vms/{name}/restore", dependencies=[Depends(require_admin)])
+def restore_libvirt_vm(name: str, data: VMRestoreRequest):
+    try:
+        result = libvirt_service.restore(validate_name(name, "VM name"), data.snapshot)
+    except (LibvirtDisabled, LibvirtError, ValueError) as exc:
+        raise _libvirt_error(exc) from exc
+    return {"name": name, "snapshot": data.snapshot, "status": "restored", "output": result.stdout}
+
+
 # --- VM Hosts ---
 @app.get("/api/vm/hosts", response_model=list[VMHostRead])
 def list_vm_hosts():
@@ -1019,11 +1155,11 @@ def list_vm_hosts():
         return session.scalars(select(VMHost).order_by(VMHost.id)).all()
 
 
-@app.post("/api/vm/hosts", response_model=VMHostRead, status_code=201)
+@app.post("/api/vm/hosts", response_model=VMHostRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_vm_host(data: VMHostCreate):
     host = VMHost(**data.model_dump(exclude={"password"}))
     if data.password:
-        host.password_encrypted = data.password  # In production, encrypt this
+        host.password_encrypted = encrypt_secret(data.password)
     with Session(engine) as session:
         session.add(host)
         session.commit()
@@ -1040,7 +1176,7 @@ def get_vm_host(host_id: int):
         return VMHostRead.model_validate(host, from_attributes=True)
 
 
-@app.patch("/api/vm/hosts/{host_id}", response_model=VMHostRead)
+@app.patch("/api/vm/hosts/{host_id}", response_model=VMHostRead, dependencies=[Depends(require_admin)])
 def update_vm_host(host_id: int, data: VMHostCreate):
     with Session(engine) as session:
         host = session.get(VMHost, host_id)
@@ -1049,14 +1185,14 @@ def update_vm_host(host_id: int, data: VMHostCreate):
         for field, value in data.model_dump(exclude_unset=True, exclude={"password"}).items():
             setattr(host, field, value)
         if data.password:
-            host.password_encrypted = data.password
+            host.password_encrypted = encrypt_secret(data.password)
         host.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(host)
         return VMHostRead.model_validate(host, from_attributes=True)
 
 
-@app.delete("/api/vm/hosts/{host_id}", status_code=204)
+@app.delete("/api/vm/hosts/{host_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_vm_host(host_id: int):
     with Session(engine) as session:
         host = session.get(VMHost, host_id)
@@ -1066,7 +1202,7 @@ def delete_vm_host(host_id: int):
         session.commit()
 
 
-@app.post("/api/vm/hosts/{host_id}/sync", status_code=202)
+@app.post("/api/vm/hosts/{host_id}/sync", status_code=202, dependencies=[Depends(require_admin)])
 def sync_vm_host(host_id: int):
     """Sync VMs from a host (placeholder for provider integration)"""
     with Session(engine) as session:
@@ -1090,7 +1226,7 @@ def list_vms(host_id: Optional[int] = None, status: Optional[VMStatus] = None):
         return session.scalars(query).all()
 
 
-@app.post("/api/vm/vms", response_model=VirtualMachineRead, status_code=201)
+@app.post("/api/vm/vms", response_model=VirtualMachineRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_vm(data: VirtualMachineCreate):
     with Session(engine) as session:
         host = session.get(VMHost, data.host_id)
@@ -1112,7 +1248,7 @@ def get_vm(vm_id: int):
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
 
 
-@app.patch("/api/vm/vms/{vm_id}", response_model=VirtualMachineRead)
+@app.patch("/api/vm/vms/{vm_id}", response_model=VirtualMachineRead, dependencies=[Depends(require_admin)])
 def update_vm(vm_id: int, data: VirtualMachineUpdate):
     with Session(engine) as session:
         vm = session.get(VirtualMachine, vm_id)
@@ -1126,7 +1262,7 @@ def update_vm(vm_id: int, data: VirtualMachineUpdate):
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
 
 
-@app.delete("/api/vm/vms/{vm_id}", status_code=204)
+@app.delete("/api/vm/vms/{vm_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_vm(vm_id: int):
     with Session(engine) as session:
         vm = session.get(VirtualMachine, vm_id)
@@ -1137,7 +1273,7 @@ def delete_vm(vm_id: int):
 
 
 # --- VM Power Operations ---
-@app.post("/api/vm/vms/{vm_id}/start", response_model=VirtualMachineRead)
+@app.post("/api/vm/vms/{vm_id}/start", response_model=VirtualMachineRead, dependencies=[Depends(require_admin)])
 def start_vm(vm_id: int):
     with Session(engine) as session:
         vm = session.get(VirtualMachine, vm_id)
@@ -1153,7 +1289,7 @@ def start_vm(vm_id: int):
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
 
 
-@app.post("/api/vm/vms/{vm_id}/stop", response_model=VirtualMachineRead)
+@app.post("/api/vm/vms/{vm_id}/stop", response_model=VirtualMachineRead, dependencies=[Depends(require_admin)])
 def stop_vm(vm_id: int, force: bool = False):
     with Session(engine) as session:
         vm = session.get(VirtualMachine, vm_id)
@@ -1168,7 +1304,7 @@ def stop_vm(vm_id: int, force: bool = False):
         return VirtualMachineRead.model_validate(vm, from_attributes=True)
 
 
-@app.post("/api/vm/vms/{vm_id}/restart", response_model=VirtualMachineRead)
+@app.post("/api/vm/vms/{vm_id}/restart", response_model=VirtualMachineRead, dependencies=[Depends(require_admin)])
 def restart_vm(vm_id: int):
     with Session(engine) as session:
         vm = session.get(VirtualMachine, vm_id)
@@ -1194,7 +1330,7 @@ def list_vm_snapshots(vm_id: int):
         return session.scalars(select(VMSnapshot).where(VMSnapshot.vm_id == vm_id).order_by(VMSnapshot.created_at.desc())).all()
 
 
-@app.post("/api/vm/vms/{vm_id}/snapshots", response_model=VMSnapshotRead, status_code=201)
+@app.post("/api/vm/vms/{vm_id}/snapshots", response_model=VMSnapshotRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_vm_snapshot(vm_id: int, data: VMSnapshotCreate):
     with Session(engine) as session:
         vm = session.get(VirtualMachine, vm_id)
@@ -1207,7 +1343,7 @@ def create_vm_snapshot(vm_id: int, data: VMSnapshotCreate):
         return VMSnapshotRead.model_validate(snapshot, from_attributes=True)
 
 
-@app.delete("/api/vm/snapshots/{snapshot_id}", status_code=204)
+@app.delete("/api/vm/snapshots/{snapshot_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_vm_snapshot(snapshot_id: int):
     with Session(engine) as session:
         snapshot = session.get(VMSnapshot, snapshot_id)
@@ -1219,7 +1355,7 @@ def delete_vm_snapshot(snapshot_id: int):
 
 # --- VM Metrics ---
 @app.get("/api/vm/metrics", response_model=list[VMMetricRead])
-def list_vm_metrics(host_id: Optional[int] = None, vm_id: Optional[int] = None, limit: int = 100):
+def list_vm_metrics(host_id: Optional[int] = None, vm_id: Optional[int] = None, limit: int = Query(default=100, ge=1, le=1000)):
     with Session(engine) as session:
         query = select(VMMetric).order_by(VMMetric.timestamp.desc()).limit(limit)
         if host_id:
@@ -1229,7 +1365,7 @@ def list_vm_metrics(host_id: Optional[int] = None, vm_id: Optional[int] = None, 
         return session.scalars(query).all()
 
 
-@app.post("/api/vm/metrics", response_model=VMMetricRead, status_code=201)
+@app.post("/api/vm/metrics", response_model=VMMetricRead, status_code=201, dependencies=[Depends(require_admin)])
 def record_vm_metric(data: VMMetricCreate):
     with Session(engine) as session:
         metric = VMMetric(**data.model_dump())
@@ -1277,7 +1413,7 @@ def list_ollama_servers():
         return session.scalars(select(OllamaServer).order_by(OllamaServer.id)).all()
 
 
-@app.post("/api/ollama/servers", response_model=OllamaServerRead, status_code=201)
+@app.post("/api/ollama/servers", response_model=OllamaServerRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_ollama_server(data: OllamaServerCreate):
     with Session(engine) as session:
         existing = session.scalars(select(OllamaServer).where(OllamaServer.url == data.url)).first()
@@ -1299,7 +1435,7 @@ def get_ollama_server(server_id: int):
         return OllamaServerRead.model_validate(server, from_attributes=True)
 
 
-@app.delete("/api/ollama/servers/{server_id}", status_code=204)
+@app.delete("/api/ollama/servers/{server_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_ollama_server(server_id: int):
     with Session(engine) as session:
         server = session.get(OllamaServer, server_id)
@@ -1319,7 +1455,7 @@ def list_ollama_models(server_id: int):
         return session.scalars(select(OllamaModel).where(OllamaModel.server_id == server_id).order_by(OllamaModel.name)).all()
 
 
-@app.post("/api/ollama/servers/{server_id}/sync", status_code=202)
+@app.post("/api/ollama/servers/{server_id}/sync", status_code=202, dependencies=[Depends(require_admin)])
 async def sync_ollama_models(server_id: int):
     with Session(engine) as session:
         server = session.get(OllamaServer, server_id)
@@ -1391,7 +1527,7 @@ async def sync_ollama_models(server_id: int):
     return {"synced": len(models_data), "server": server.name}
 
 
-@app.post("/api/ollama/servers/{server_id}/models/pull", status_code=202)
+@app.post("/api/ollama/servers/{server_id}/models/pull", status_code=202, dependencies=[Depends(require_admin)])
 async def pull_ollama_model(server_id: int, model_name: str = Query(...), tag: str = "latest"):
     with Session(engine) as session:
         server = session.get(OllamaServer, server_id)
@@ -1415,7 +1551,7 @@ def list_platforms():
         return session.scalars(select(PaidLLMPlatform).order_by(PaidLLMPlatform.id)).all()
 
 
-@app.post("/api/platforms", response_model=PaidLLMPlatformRead, status_code=201)
+@app.post("/api/platforms", response_model=PaidLLMPlatformRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_platform(data: PaidLLMPlatformCreate):
     platform = PaidLLMPlatform(**data.model_dump())
     with Session(engine) as session:
@@ -1434,7 +1570,7 @@ def get_platform(platform_id: int):
         return PaidLLMPlatformRead.model_validate(platform, from_attributes=True)
 
 
-@app.patch("/api/platforms/{platform_id}", response_model=PaidLLMPlatformRead)
+@app.patch("/api/platforms/{platform_id}", response_model=PaidLLMPlatformRead, dependencies=[Depends(require_admin)])
 def update_platform(platform_id: int, data: PaidLLMPlatformCreate):
     with Session(engine) as session:
         platform = session.get(PaidLLMPlatform, platform_id)
@@ -1448,7 +1584,7 @@ def update_platform(platform_id: int, data: PaidLLMPlatformCreate):
         return PaidLLMPlatformRead.model_validate(platform, from_attributes=True)
 
 
-@app.delete("/api/platforms/{platform_id}", status_code=204)
+@app.delete("/api/platforms/{platform_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_platform(platform_id: int):
     with Session(engine) as session:
         platform = session.get(PaidLLMPlatform, platform_id)
@@ -1470,7 +1606,7 @@ def list_subscriptions(platform_id: Optional[int] = None, status: Optional[Subsc
         return session.scalars(query).all()
 
 
-@app.post("/api/subscriptions", response_model=SubscriptionRead, status_code=201)
+@app.post("/api/subscriptions", response_model=SubscriptionRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_subscription(data: SubscriptionCreate):
     with Session(engine) as session:
         platform = session.get(PaidLLMPlatform, data.platform_id)
@@ -1493,7 +1629,7 @@ def get_subscription(sub_id: int):
         return SubscriptionRead.model_validate(subscription, from_attributes=True)
 
 
-@app.patch("/api/subscriptions/{sub_id}", response_model=SubscriptionRead)
+@app.patch("/api/subscriptions/{sub_id}", response_model=SubscriptionRead, dependencies=[Depends(require_admin)])
 def update_subscription(sub_id: int, data: SubscriptionCreate):
     with Session(engine) as session:
         subscription = session.get(Subscription, sub_id)
@@ -1508,7 +1644,7 @@ def update_subscription(sub_id: int, data: SubscriptionCreate):
         return SubscriptionRead.model_validate(subscription, from_attributes=True)
 
 
-@app.delete("/api/subscriptions/{sub_id}", status_code=204)
+@app.delete("/api/subscriptions/{sub_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_subscription(sub_id: int):
     with Session(engine) as session:
         subscription = session.get(Subscription, sub_id)
@@ -1520,7 +1656,7 @@ def delete_subscription(sub_id: int):
 
 # --- Usage Records ---
 @app.get("/api/subscriptions/{sub_id}/usage", response_model=list[UsageRecordRead])
-def list_usage(sub_id: int, limit: int = 100, offset: int = 0):
+def list_usage(sub_id: int, limit: int = Query(default=100, ge=1, le=1000), offset: int = Query(default=0, ge=0, le=100000)):
     with Session(engine) as session:
         sub = session.get(Subscription, sub_id)
         if not sub:
@@ -1534,14 +1670,14 @@ def list_usage(sub_id: int, limit: int = 100, offset: int = 0):
         ).all()
 
 
-@app.post("/api/subscriptions/{sub_id}/usage", response_model=UsageRecordRead, status_code=201)
+@app.post("/api/subscriptions/{sub_id}/usage", response_model=UsageRecordRead, status_code=201, dependencies=[Depends(require_admin)])
 def record_usage(sub_id: int, data: UsageRecordCreate):
     with Session(engine) as session:
         sub = session.get(Subscription, sub_id)
         if not sub:
             raise HTTPException(status_code=404, detail="Subscription not found")
 
-        usage = UsageRecord(**data.model_dump())
+        usage = UsageRecord(**data.model_dump(exclude={"subscription_id"}), subscription_id=sub_id)
         session.add(usage)
         session.commit()
         session.refresh(usage)
@@ -1558,21 +1694,34 @@ def list_api_keys(platform_id: int):
         return session.scalars(select(APIKey).where(APIKey.platform_id == platform_id).order_by(APIKey.id)).all()
 
 
-@app.post("/api/platforms/{platform_id}/api-keys", response_model=APIKeyRead, status_code=201)
+@app.post("/api/platforms/{platform_id}/api-keys", response_model=APIKeyRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_api_key(platform_id: int, data: APIKeyCreate):
     with Session(engine) as session:
         platform = session.get(PaidLLMPlatform, platform_id)
         if not platform:
             raise HTTPException(status_code=404, detail="Platform not found")
 
-        api_key = APIKey(platform_id=platform_id, **data.model_dump())
+        secret = data.secret
+        prefix = data.key_prefix or (secret[:8] if secret else "managed")
+        encrypted = encrypt_secret(secret) if secret else None
+        api_key = APIKey(
+            platform_id=platform_id,
+            name=data.name,
+            key_prefix=prefix,
+            key_hash=encrypted,
+            description=data.description,
+            scopes=data.scopes,
+            rate_limit=data.rate_limit,
+            expires_at=data.expires_at,
+            created_by=data.created_by,
+        )
         session.add(api_key)
         session.commit()
         session.refresh(api_key)
         return APIKeyRead.model_validate(api_key, from_attributes=True)
 
 
-@app.delete("/api/platforms/{platform_id}/api-keys/{key_id}", status_code=204)
+@app.delete("/api/platforms/{platform_id}/api-keys/{key_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_api_key(platform_id: int, key_id: int):
     with Session(engine) as session:
         api_key = session.get(APIKey, key_id)
@@ -1592,7 +1741,7 @@ def list_users(active_only: bool = True):
         return session.scalars(query).all()
 
 
-@app.post("/api/users", response_model=UserRead, status_code=201)
+@app.post("/api/users", response_model=UserRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_user(data: UserCreate):
     with Session(engine) as session:
         existing = session.scalars(select(User).where(User.email == data.email)).first()
@@ -1606,7 +1755,7 @@ def create_user(data: UserCreate):
         return UserRead.model_validate(user, from_attributes=True)
 
 
-@app.patch("/api/users/{user_id}", response_model=UserRead)
+@app.patch("/api/users/{user_id}", response_model=UserRead, dependencies=[Depends(require_admin)])
 def update_user(user_id: int, data: UserCreate):
     with Session(engine) as session:
         user = session.get(User, user_id)
@@ -1623,7 +1772,7 @@ def update_user(user_id: int, data: UserCreate):
         return UserRead.model_validate(user, from_attributes=True)
 
 
-@app.delete("/api/users/{user_id}", status_code=204)
+@app.delete("/api/users/{user_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_user(user_id: int):
     with Session(engine) as session:
         user = session.get(User, user_id)
@@ -1651,7 +1800,7 @@ def list_user_assignments(user_id: int):
         return session.scalars(select(UserAssignment).where(UserAssignment.user_id == user_id).order_by(UserAssignment.id)).all()
 
 
-@app.post("/api/users/{user_id}/assignments", response_model=UserAssignmentRead, status_code=201)
+@app.post("/api/users/{user_id}/assignments", response_model=UserAssignmentRead, status_code=201, dependencies=[Depends(require_admin)])
 def assign_user(user_id: int, data: UserAssignmentCreate):
     with Session(engine) as session:
         user = session.get(User, user_id)
@@ -1682,7 +1831,7 @@ def assign_user(user_id: int, data: UserAssignmentCreate):
         return UserAssignmentRead.model_validate(assignment, from_attributes=True)
 
 
-@app.delete("/api/assignments/{assignment_id}", status_code=204)
+@app.delete("/api/assignments/{assignment_id}", status_code=204, dependencies=[Depends(require_admin)])
 def revoke_assignment(assignment_id: int):
     with Session(engine) as session:
         assignment = session.get(UserAssignment, assignment_id)
@@ -1706,7 +1855,7 @@ def list_policies():
         return session.scalars(select(GovernancePolicy).order_by(GovernancePolicy.id)).all()
 
 
-@app.post("/api/policies", response_model=GovernancePolicyRead, status_code=201)
+@app.post("/api/policies", response_model=GovernancePolicyRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_policy(data: GovernancePolicyCreate):
     policy = GovernancePolicy(**data.model_dump())
     with Session(engine) as session:
@@ -1718,7 +1867,7 @@ def create_policy(data: GovernancePolicyCreate):
 
 # --- Alerts ---
 @app.get("/api/alerts", response_model=list[AlertRead])
-def list_alerts(acknowledged: Optional[bool] = None, severity: Optional[AlertSeverity] = None, limit: int = 100):
+def list_alerts(acknowledged: Optional[bool] = None, severity: Optional[AlertSeverity] = None, limit: int = Query(default=100, ge=1, le=1000)):
     with Session(engine) as session:
         query = select(Alert).order_by(Alert.created_at.desc()).limit(limit)
         if acknowledged is not None:
@@ -1728,7 +1877,7 @@ def list_alerts(acknowledged: Optional[bool] = None, severity: Optional[AlertSev
         return session.scalars(query).all()
 
 
-@app.patch("/api/alerts/{alert_id}/acknowledge", response_model=AlertRead)
+@app.patch("/api/alerts/{alert_id}/acknowledge", response_model=AlertRead, dependencies=[Depends(require_admin)])
 def acknowledge_alert(alert_id: int, acknowledged_by: str):
     with Session(engine) as session:
         alert = session.get(Alert, alert_id)
@@ -1752,7 +1901,7 @@ def list_backup_jobs(server_id: int):
         return session.scalars(select(BackupJob).where(BackupJob.server_id == server_id).order_by(BackupJob.id)).all()
 
 
-@app.post("/api/ollama/servers/{server_id}/backups", response_model=BackupJobRead, status_code=201)
+@app.post("/api/ollama/servers/{server_id}/backups", response_model=BackupJobRead, status_code=201, dependencies=[Depends(require_admin)])
 def create_backup_job(server_id: int, data: BackupJobCreate):
     with Session(engine) as session:
         server = session.get(OllamaServer, server_id)
@@ -1768,7 +1917,7 @@ def create_backup_job(server_id: int, data: BackupJobCreate):
 
 # --- Health Checks ---
 @app.get("/api/ollama/servers/{server_id}/health", response_model=list[HealthCheckRead])
-def list_health_checks(server_id: int, limit: int = 50):
+def list_health_checks(server_id: int, limit: int = Query(default=50, ge=1, le=1000)):
     with Session(engine) as session:
         server = session.get(OllamaServer, server_id)
         if not server:
@@ -1776,7 +1925,7 @@ def list_health_checks(server_id: int, limit: int = 50):
         return session.scalars(select(HealthCheck).where(HealthCheck.server_id == server_id).order_by(HealthCheck.checked_at.desc()).limit(limit)).all()
 
 
-@app.post("/api/ollama/servers/{server_id}/health", response_model=HealthCheckRead)
+@app.post("/api/ollama/servers/{server_id}/health", response_model=HealthCheckRead, dependencies=[Depends(require_admin)])
 async def run_health_check(server_id: int):
     with Session(engine) as session:
         server = session.get(OllamaServer, server_id)
@@ -1877,7 +2026,7 @@ def license_utilization_report():
 
 
 @app.get("/api/reports/usage-summary")
-def usage_summary_report(days: int = 30):
+def usage_summary_report(days: int = Query(default=30, ge=1, le=3650)):
     from datetime import timedelta
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
@@ -1935,7 +2084,7 @@ def usage_summary_report(days: int = 30):
 
 
 @app.get("/api/reports/upcoming-renewals")
-def upcoming_renewals_report(days: int = 90):
+def upcoming_renewals_report(days: int = Query(default=90, ge=1, le=3650)):
     from datetime import timedelta
     cutoff = datetime.now(timezone.utc) + timedelta(days=days)
 

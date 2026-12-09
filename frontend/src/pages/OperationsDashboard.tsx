@@ -123,8 +123,13 @@ async function getJSON<T>(url: string): Promise<T> {
 }
 
 function saveCsv(rows: Array<Array<string | number>>) {
+  const safeCell = (value: string | number) => {
+    const text = String(value);
+    const escaped = text.replaceAll('"', '""');
+    return /^[=+\-@]/.test(text) ? `\t${escaped}` : escaped;
+  };
   const csv = rows
-    .map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(","))
+    .map(row => row.map(value => `"${safeCell(value)}"`).join(","))
     .join("\r\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
