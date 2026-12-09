@@ -44,7 +44,7 @@ export async function demoFetch(input, init = {}) {
     return json(state.snapshots.filter((snapshot) => snapshot.vm_id === vmId));
   }
 
-  if (path === "/api/dashboard") return json({ total_cost: 12480, monthly_cost: 3180, total_tokens: 18400000, active_users: 87, active_subscriptions: 6, local_models: 9, cost_trend: [], usage_trend: [], platform_costs: [] });
+  if (path === "/api/dashboard") return json({ monthly_cost: 3180, seat_utilization: 87, subscription_count: 6, ollama_status: "online", total_models: 9, total_servers: 1, active_alerts: 0, total_users: 87, total_vms: state.vms.length, running_vms: state.vms.filter((vm) => vm.status === "running").length, total_hosts: state.hosts.length, total_cost: 12480, total_tokens: 18400000, active_subscriptions: 6, local_models: 9, cost_trend: [], usage_trend: [], platform_costs: [] });
   if (path === "/api/alerts") return json([]);
   if (path === "/api/platforms") {
     if (method === "POST") { const item = { ...payload, id: Date.now(), is_active: true, created_at: new Date().toISOString() }; state.platforms.push(item); return json(item, 201); }
@@ -68,9 +68,9 @@ export async function demoFetch(input, init = {}) {
   if (path === "/api/users/assignments") return json(state.assignments);
   const userAssignments = path.match(/^\/api\/users\/(\d+)\/assignments$/);
   if (userAssignments && method === "POST") { const item = { ...payload, id: Date.now(), user_id: Number(userAssignments[1]), assigned_at: new Date().toISOString(), is_active: true }; state.assignments.push(item); return json(item, 201); }
-  if (path === "/api/reports/license-utilization") return json([{ platform: "Azure OpenAI", product: "Enterprise", seats_entitled: 100, seats_active: 87, utilization_percent: 87 }]);
-  if (path === "/api/reports/usage-summary") return json([]);
-  if (path === "/api/reports/upcoming-renewals") return json([]);
+  if (path === "/api/reports/license-utilization") return json({ report: [{ subscription_id: 1, product: "Azure OpenAI", tier: "Enterprise", seats_entitled: 100, seats_active: 87, utilization_percent: 87, monthly_cost: 3180, renewal_date: "2027-06-30" }] });
+  if (path === "/api/reports/usage-summary") return json({ by_subscription: [] });
+  if (path === "/api/reports/upcoming-renewals") return json({ report: [] });
   if (path === "/api/ollama/servers") return json([{ id: 1, name: "Local Ollama", url: "http://localhost:11434", description: "Demo local endpoint", is_active: true, gpu_info: { name: "NVIDIA A10" }, cpu_cores: 32, memory_gb: 128, storage_gb: 2048, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }]);
   if (path.match(/^\/api\/ollama\/servers\/\d+\/models$/)) return json([{ id: 1, server_id: 1, name: "llama3.2", tag: "latest", status: "available", size_bytes: 4200000000, parameter_size: "8B", quantization_level: "Q4_K_M", details: {}, pulled_at: new Date().toISOString(), updated_at: new Date().toISOString(), last_used_at: new Date().toISOString() }]);
 

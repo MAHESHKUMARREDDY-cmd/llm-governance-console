@@ -2,6 +2,14 @@
 
 A local-first portfolio application for managing offline Ollama deployments and paid LLM subscriptions.
 
+## Demo and project brief
+
+- **Netlify demo:** https://illustrious-fox-7e9270.netlify.app
+- **Project idea and original prompt:** [docs/project-brief.md](docs/project-brief.md)
+- **Deployment instructions:** [docs/deployment.md](docs/deployment.md)
+
+The Netlify demo is publicly available and runs in safe `VITE_DEMO_MODE`; it does not expose the local backend or infrastructure credentials.
+
 ## MVP Features
 
 - Ollama model inventory and health checks
