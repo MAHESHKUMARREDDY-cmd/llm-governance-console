@@ -108,6 +108,10 @@ export async function demoFetch(input, init = {}) {
 export function installApiInterceptor() {
   const nativeFetch = window.fetch.bind(window);
   const configuredToken = import.meta.env.VITE_API_TOKEN;
+  const isJsonResponse = (response) => {
+    const contentType = response.headers.get("content-type") || "";
+    return contentType.toLowerCase().includes("application/json") || contentType.toLowerCase().includes("+json");
+  };
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input.url, window.location.origin);
     if (!url.pathname.startsWith("/api/")) return nativeFetch(input, init);
@@ -117,7 +121,10 @@ export function installApiInterceptor() {
     if (demoMode) return demoFetch(input, requestInit);
     try {
       const response = await nativeFetch(input, requestInit);
-      if (response.status < 500) return response;
+      // A Vite SPA fallback can return index.html with HTTP 200 for an API path.
+      // Treat non-JSON API responses as an unavailable backend instead of letting
+      // callers fail with "Unexpected token '<'" while parsing HTML as JSON.
+      if (response.status < 500 && isJsonResponse(response)) return response;
       return demoFetch(input, requestInit);
     } catch {
       return demoFetch(input, requestInit);
