@@ -7,6 +7,7 @@ const tabs = [
   { id: "platforms", label: "Platforms", icon: "☁️" },
   { id: "subscriptions", label: "Subscriptions", icon: "📋" },
   { id: "users", label: "Users", icon: "👥" },
+  { id: "access-control", label: "Access & Roles", icon: "🛡️" },
   { id: "api-keys", label: "API Keys", icon: "🔑" },
   { id: "reports", label: "Reports", icon: "📈" },
   { id: "vm", label: "VM Management", icon: "🖥️" },

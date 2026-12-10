@@ -1,3 +1,16 @@
+# Default profile: combined local app (SQLite) — unchanged behavior.
+#   docker compose up -d
+# Postgres + RLS (backends must connect as the non-superuser govapp role —
+# superusers bypass RLS unconditionally; rls-init creates govapp via
+# deploy/postgres/01-app-role.sql and applies deploy/postgres/rls.sql once
+# backend-created tables exist):
+#   DATABASE_URL=postgresql+psycopg2://govapp:govapp@postgres:5432/governance \
+#     docker compose --profile postgres up -d
+# Separate partner deployment (partner-only backend + partner-only frontend
+# on their own ports/origin; run together with the postgres profile for
+# shared tenant storage with RLS, or standalone against the same
+# DATABASE_URL):
+#   docker compose --profile postgres --profile partner up -d
 services:
   backend:
     build: ./backend
@@ -5,7 +18,10 @@ services:
       - "8000:8000"
     environment:
       OLLAMA_URL: http://host.docker.internal:11434
-      DATABASE_URL: sqlite:///./llm_governance.db
+      # Empty/unset APP_SURFACE keeps the combined app; set to "internal"
+      # to prune /api/partner/* from this process.
+      APP_SURFACE: ${APP_SURFACE:-}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./llm_governance.db}
     volumes:
       - backend-data:/app
 
@@ -16,5 +32,84 @@ services:
     depends_on:
       - backend
 
+  # --- Separate partner deployment (profile: partner) -------------------
+  # backend/Dockerfile.partner runs app.partner_app:app, which prunes the
+  # router to /api/partner/* + /api/health. Configure only partner-audience
+  # credentials here (PARTNER_AUTH_TOKEN and/or OIDC_PARTNER_AUDIENCE);
+  # do not configure internal tokens in this service.
+  partner-backend:
+    profiles: ["partner"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.partner
+    ports:
+      - "8001:8000"
+    environment:
+      OLLAMA_URL: http://host.docker.internal:11434
+      APP_SURFACE: partner
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./llm_governance.db}
+    volumes:
+      - backend-data:/app
+
+  partner-frontend:
+    profiles: ["partner"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.partner
+    ports:
+      - "5175:80"
+    depends_on:
+      - partner-backend
+
+  # --- PostgreSQL with tenant RLS (profile: postgres) -------------------
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-governance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-governance}
+      POSTGRES_DB: ${POSTGRES_DB:-governance}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-governance} -d $${POSTGRES_DB:-governance}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # One-shot: creates the non-superuser govapp app role, waits for the
+  # backend-created tables, then applies deploy/postgres/rls.sql. Re-run
+  # any time with:
+  #   docker compose --profile postgres run --rm rls-init
+  rls-init:
+    profiles: ["postgres"]
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Superuser admin connection (migrator only; backends use govapp).
+      ADMIN_DATABASE_URL: ${ADMIN_DATABASE_URL:-postgresql://governance:governance@postgres:5432/governance}
+      GOVAPP_PASSWORD: ${GOVAPP_PASSWORD:-govapp}
+    volumes:
+      - ./deploy/postgres/01-app-role.sql:/01-app-role.sql:ro
+      - ./deploy/postgres/rls.sql:/rls.sql:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        PSQL_URL=$$(printf '%s' "$$ADMIN_DATABASE_URL" | sed 's/postgresql+psycopg2/postgresql/')
+        psql "$$PSQL_URL" -v ON_ERROR_STOP=1 -v app_password="$$GOVAPP_PASSWORD" -f /01-app-role.sql
+        for i in $$(seq 1 60); do
+          if psql "$$PSQL_URL" -tAc "SELECT to_regclass('public.partner_tenants')" 2>/dev/null | grep -q partner_tenants; then
+            break
+          fi
+          sleep 2
+        done
+        psql "$$PSQL_URL" -v ON_ERROR_STOP=1 -f /rls.sql
+
 volumes:
   backend-data:
+  postgres-data:

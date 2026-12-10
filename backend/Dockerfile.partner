@@ -1,0 +1,8 @@
+FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app ./app
+# Partner-only entrypoint: app.partner_app prunes the router to
+# /api/partner/* plus /api/health before serving (see app/partner_app.py).
+CMD ["python", "-m", "uvicorn", "app.partner_app:app", "--host", "0.0.0.0", "--port", "8000"]
