@@ -15,11 +15,13 @@ installApiInterceptor();
 // other path to it. Internal pages are lazy-loaded and never routed here.
 const isPartnerSurface = import.meta.env.VITE_SURFACE === "partner";
 
-// Real deployments require sign-in (POST /api/auth/login). The public demo
-// build (VITE_DEMO_MODE=true) and explicit VITE_AUTH_ENABLED=false local
-// setups skip the gate; the API remains the authority either way.
-const authGateEnabled =
-  import.meta.env.VITE_DEMO_MODE !== "true" && import.meta.env.VITE_AUTH_ENABLED !== "false";
+// Sign-in is required unless explicitly opted out with
+// VITE_AUTH_ENABLED=false. This includes the public demo build
+// (VITE_DEMO_MODE=true, e.g. Netlify): the demo API already answers
+// POST /api/auth/login with a far-future demo token, so the gate shows the
+// realistic login page there too while all data stays demo-served. The real
+// API remains the authority in non-demo deployments either way.
+const authGateEnabled = import.meta.env.VITE_AUTH_ENABLED !== "false";
 
 function hasValidToken() {
   const token = window.localStorage.getItem("auth_token");

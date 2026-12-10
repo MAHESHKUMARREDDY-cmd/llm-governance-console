@@ -33,6 +33,7 @@ export function PartnerConsole() {
   // starts empty and populates from verified memberships; an account with
   // no memberships sees an explicit empty state, never invented tenants.
   const demoMode = import.meta.env.VITE_DEMO_MODE === "true";
+  const authGateEnabled = import.meta.env.VITE_AUTH_ENABLED !== "false";
   const [tenants, setTenants] = useState<TenantSummary[]>(demoMode ? FALLBACK_TENANTS : []);
   const [selectedId, setSelectedId] = useState<number>(demoMode ? FALLBACK_TENANTS[0].tenant_id : 0);
   const [live, setLive] = useState(false);
@@ -81,7 +82,7 @@ export function PartnerConsole() {
           <a href="/dashboard" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground hover:bg-muted">
             <LockKeyhole className="h-3.5 w-3.5" /> Internal console (separate sign-in)
           </a>
-          {!demoMode && (
+          {authGateEnabled && (
             <button
               type="button"
               onClick={signOut}
