@@ -23,6 +23,7 @@ const state = {
     { id: 1, tenant_id: 1, subject: "partner-token", partner_role: "tenant_owner", is_active: true },
     { id: 2, tenant_id: 2, subject: "partner-token", partner_role: "tenant_admin", is_active: true },
   ],
+  roleAssignments: [],
 };
 
 const DEMO_CATALOG = {
@@ -87,7 +88,7 @@ export async function demoFetch(input, init = {}) {
     return json(state.subscriptions);
   }
   if (path === "/api/users") {
-    if (method === "POST") { const item = { ...payload, id: Date.now(), is_active: true, created_at: new Date().toISOString() }; state.users.push(item); return json(item, 201); }
+    if (method === "POST") { const { password, ...rest } = payload; const item = { ...rest, has_password: Boolean(password), id: Date.now(), is_active: true, created_at: new Date().toISOString() }; state.users.push(item); return json(item, 201); }
     return json(state.users);
   }
   if (path === "/api/users/assignments") return json(state.assignments);
@@ -123,7 +124,16 @@ export async function demoFetch(input, init = {}) {
 
   if (path === "/api/access-control/catalog") return json({ ...DEMO_CATALOG, internal_permissions: DEMO_CATALOG.tiers.global_admin, partner_permissions: DEMO_CATALOG.partner_roles.tenant_owner, tier_rank: { global_admin: 50, super_admin: 40, system_admin: 30, standard_admin: 20, standard_user: 10 }, your_permissions: DEMO_CATALOG.tiers.global_admin, your_tier: "global_admin", your_audience: "internal" });
   if (path === "/api/access-control/me") return json({ subject: "local-development", role: "admin", tier: "global_admin", audience: "internal", permissions: DEMO_CATALOG.tiers.global_admin, scopes: { scope: "global" }, tenant_id: null });
-  if (path === "/api/access-control/role-assignments" || path === "/api/access-control/audit") return json([]);
+  if (path === "/api/auth/login" && method === "POST") return json({ access_token: "demo.eyJleHAiOjQxMDI0NDQ4MDB9.demo", token_type: "bearer", audience: payload.audience === "partner" ? "partner" : "internal", subject: payload.email || "demo", email: payload.email || "demo", tier: payload.audience === "partner" ? null : "global_admin", tenant_ids: payload.audience === "partner" ? [1, 2] : [] });
+  if (path === "/api/access-control/role-assignments") {
+    if (method === "POST") { const item = { id: Date.now(), subject: payload.subject, tier: payload.tier, scope_type: payload.scope_type || "global", is_active: true, granted_by: "local-development" }; state.roleAssignments.push(item); return json(item, 201); }
+    return json(state.roleAssignments);
+  }
+  if (path === "/api/access-control/audit") return json([]);
+  const roleRevoke = path.match(/^\/api\/access-control\/role-assignments\/(\d+)$/);
+  if (roleRevoke && method === "DELETE") { const item = state.roleAssignments.find((a) => a.id === Number(roleRevoke[1])); if (item) item.is_active = false; return json({}); }
+  const tenantMembers = path.match(/^\/api\/access-control\/tenants\/(\d+)\/members$/);
+  if (tenantMembers && method === "POST") { const item = { id: Date.now(), tenant_id: Number(tenantMembers[1]), subject: payload.subject, partner_role: payload.partner_role, is_active: true }; state.partnerMemberships.push(item); return json(item, 201); }
   if (path === "/api/access-control/tenants") {
     if (method === "POST") { const item = { ...payload, id: Date.now(), slug: payload.slug || payload.name?.toLowerCase().replace(/\s+/g, "-"), status: payload.status || "provisioning", created_by: "local-development", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; state.partnerTenants.push(item); return json(item, 201); }
     return json(state.partnerTenants);
@@ -149,7 +159,11 @@ export async function demoFetch(input, init = {}) {
 
 export function installApiInterceptor() {
   const nativeFetch = window.fetch.bind(window);
-  const configuredToken = import.meta.env.VITE_API_TOKEN;
+  // A login token from /api/auth/login takes precedence over the static
+  // VITE_API_TOKEN fallback. Read per-request so sign-in/out applies
+  // immediately without reloading the interceptor.
+  const configuredToken = () =>
+    window.localStorage.getItem("auth_token") || import.meta.env.VITE_API_TOKEN;
   const isJsonResponse = (response) => {
     const contentType = response.headers.get("content-type") || "";
     return contentType.toLowerCase().includes("application/json") || contentType.toLowerCase().includes("+json");
@@ -157,12 +171,20 @@ export function installApiInterceptor() {
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input.url, window.location.origin);
     if (!url.pathname.startsWith("/api/")) return nativeFetch(input, init);
-    const requestInit = configuredToken
-      ? { ...init, headers: { ...(init?.headers || {}), Authorization: `Bearer ${configuredToken}` } }
+    const token = configuredToken();
+    const requestInit = token
+      ? { ...init, headers: { ...(init?.headers || {}), Authorization: `Bearer ${token}` } }
       : init;
     if (demoMode) return demoFetch(input, requestInit);
     try {
       const response = await nativeFetch(input, requestInit);
+      if (response.status === 401 && url.pathname !== "/api/auth/login") {
+        // Session expired or revoked: drop the token and let the auth
+        // gate return to the login page.
+        window.localStorage.removeItem("auth_token");
+        window.localStorage.removeItem("auth_audience");
+        window.dispatchEvent(new Event("auth-expired"));
+      }
       // A Vite SPA fallback can return index.html with HTTP 200 for an API path.
       // Treat non-JSON API responses as an unavailable backend instead of letting
       // callers fail with "Unexpected token '<'" while parsing HTML as JSON.
@@ -175,3 +197,11 @@ export function installApiInterceptor() {
 }
 
 export const isDemoMode = demoMode;
+
+/** End the local session: drop the login token and return to /login. */
+export function signOut() {
+  window.localStorage.removeItem("auth_token");
+  window.localStorage.removeItem("auth_audience");
+  window.localStorage.removeItem("auth_email");
+  window.location.assign("/login");
+}

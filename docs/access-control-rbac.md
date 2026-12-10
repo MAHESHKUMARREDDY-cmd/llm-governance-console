@@ -432,9 +432,9 @@ With PostgreSQL (`--profile postgres`), start the backend once so
    live IdP pilot still pending.
 5. **Complete route coverage:** replace broad checks and protect/filter all
    list, detail, and mutation routes. Add negative tests for role escalation,
-   scope crossing, inactive users, and missing permission. ✅ Done: write
+   scope crossing, inactive users, and missing permission.    ✅ Done: write
    guards, read guards, identity scope filtering, and negative tests
-   (24 backend tests).
+   (28 backend tests, including local password login).
 6. **Partner isolation pilot:** deploy the separate origin/API audience and
    tenant-aware storage; test cross-tenant reads, writes, IDs, exports,
    background jobs, caches, and object storage before onboarding a partner.
@@ -442,7 +442,18 @@ With PostgreSQL (`--profile postgres`), start the backend once so
    route-pruning tested in a subprocess) and PostgreSQL RLS implemented and
    live-verified on PostgreSQL 16 in CI (RLS Verify workflow);
    ⏳ exports/jobs/cache checks still to verify before onboarding a partner.
-7. **Enforce and retire:** require OIDC for production, remove static tokens
+7. **Local password login (interim before live IdP):** `POST /api/auth/login`
+   verifies PBKDF2-hashed user passwords (`users.password_hash`, additive
+   column) and issues HMAC-signed internal/partner tokens whose permissions
+   are recomputed from the resolved tier/audience on every request. Tier
+   resolution order: explicit `role_assignments` grant, then user profile role
+   (partner-profile users can only enter the partner workspace, and only with
+   an active tenant membership). Startup bootstrap/seed accounts are opt-in
+   via `BOOTSTRAP_ADMIN_PASSWORD` / `SEED_DEMO_DATA` (see `.env.example`);
+   passwords are never serialized. `/api/health` is a public liveness probe.
+   ✅ Implemented and covered by `tests/test_login.py`; production should
+   still prefer OIDC with a secret-managed `AUTH_TOKEN_SECRET`.
+8. **Enforce and retire:** require OIDC for production, remove static tokens
    from exposed environments, and enable PostgreSQL row-level security when
    PostgreSQL is the active deployment database. RLS policies ✅ implemented
    (`deploy/postgres/rls.sql`) and live-verified on PostgreSQL 16 in CI.
@@ -456,8 +467,8 @@ Status after RBAC v1 + OIDC/RLS/partner-deployment chunk: permission-per-route
 separation both directions ✅, cross-tenant summary/membership denied without
 existence leak ✅ (exports/jobs/caches still to verify), tenant context from
 membership ✅, PostgreSQL RLS ✅ implemented and live-verified in CI on
-PostgreSQL 16 (RLS Verify workflow), separate partner deployment ✅, audited grants ✅, backend regression suite
-24 tests ✅, frontend (combined + partner-surface) builds ✅.
+PostgreSQL 16 (RLS Verify workflow), separate partner deployment ✅, audited grants ✅, local password login ✅ (28-test backend regression suite,
+including `tests/test_login.py`), frontend (combined + partner-surface) builds ✅.
 
 - Every protected endpoint has a named permission and scope rule; no API
   authorization depends only on frontend visibility.

@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { signOut } from "@/lib/demoApi";
 
 const tabs = [
   { id: "dashboard", label: "Dashboard", icon: "📊" },
@@ -43,6 +44,20 @@ export function DashboardLayout() {
             </li>
           ))}
         </ul>
+        {import.meta.env.VITE_DEMO_MODE !== "true" && (
+          <div className="border-t p-4">
+            <p className="truncate text-xs text-muted-foreground" title={window.localStorage.getItem("auth_email") || undefined}>
+              {window.localStorage.getItem("auth_email") || "Signed in"}
+            </p>
+            <button
+              type="button"
+              onClick={signOut}
+              className="mt-2 w-full rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent"
+            >
+              Sign out
+            </button>
+          </div>
+        )}
       </nav>
       <main className="main-content">
         <div className="container-main">

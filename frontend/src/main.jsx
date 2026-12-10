@@ -15,38 +15,72 @@ installApiInterceptor();
 // other path to it. Internal pages are lazy-loaded and never routed here.
 const isPartnerSurface = import.meta.env.VITE_SURFACE === "partner";
 
+// Real deployments require sign-in (POST /api/auth/login). The public demo
+// build (VITE_DEMO_MODE=true) and explicit VITE_AUTH_ENABLED=false local
+// setups skip the gate; the API remains the authority either way.
+const authGateEnabled =
+  import.meta.env.VITE_DEMO_MODE !== "true" && import.meta.env.VITE_AUTH_ENABLED !== "false";
+
+function hasValidToken() {
+  const token = window.localStorage.getItem("auth_token");
+  if (!token) return false;
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" && payload.exp * 1000 > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function AuthGate({ children, surface }) {
+  const [authed, setAuthed] = React.useState(() => !authGateEnabled || hasValidToken());
+  React.useEffect(() => {
+    const onExpired = () => setAuthed(false);
+    window.addEventListener("auth-expired", onExpired);
+    return () => window.removeEventListener("auth-expired", onExpired);
+  }, []);
+  if (!authed) {
+    return <LoginPage defaultWorkspace={surface} partnerOnly={surface === "partner"} />;
+  }
+  return children;
+}
+
 function App() {
   return (
     <TooltipProvider>
       <BrowserRouter>
-        <Routes>
-          {isPartnerSurface ? (
-            <>
-              <Route path="/" element={<Navigate to="/partner" replace />} />
-              <Route path="/partner" element={<PartnerConsole />} />
-              <Route path="*" element={<Navigate to="/partner" replace />} />
-            </>
-          ) : (
-            <>
-              <Route path="/" element={<LandingPage />} />
-              {/* Partner console: deliberately outside DashboardLayout (separate shell/audience). */}
-              <Route path="/partner" element={<PartnerConsole />} />
-              <Route element={<DashboardLayout />}>
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/ollama" element={<OllamaServers />} />
-                <Route path="/platforms" element={<Platforms />} />
-                <Route path="/subscriptions" element={<Subscriptions />} />
-                <Route path="/users" element={<Users />} />
-                <Route path="/access-control" element={<AccessControl />} />
-                <Route path="/api-keys" element={<APIKeys />} />
-                <Route path="/reports" element={<Reports />} />
-                <Route path="/vm" element={<VMDashboard />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/feature-preview" element={<FeaturePreview />} />
-              </Route>
-            </>
-          )}
-        </Routes>
+        <AuthGate surface={isPartnerSurface ? "partner" : "internal"}>
+          <Routes>
+            {isPartnerSurface ? (
+              <>
+                <Route path="/" element={<Navigate to="/partner" replace />} />
+                <Route path="/login" element={<LoginPage partnerOnly />} />
+                <Route path="/partner" element={<PartnerConsole />} />
+                <Route path="*" element={<Navigate to="/partner" replace />} />
+              </>
+            ) : (
+              <>
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                {/* Partner console: deliberately outside DashboardLayout (separate shell/audience). */}
+                <Route path="/partner" element={<PartnerConsole />} />
+                <Route element={<DashboardLayout />}>
+                  <Route path="/dashboard" element={<Dashboard />} />
+                  <Route path="/ollama" element={<OllamaServers />} />
+                  <Route path="/platforms" element={<Platforms />} />
+                  <Route path="/subscriptions" element={<Subscriptions />} />
+                  <Route path="/users" element={<Users />} />
+                  <Route path="/access-control" element={<AccessControl />} />
+                  <Route path="/api-keys" element={<APIKeys />} />
+                  <Route path="/reports" element={<Reports />} />
+                  <Route path="/vm" element={<VMDashboard />} />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="/feature-preview" element={<FeaturePreview />} />
+                </Route>
+              </>
+            )}
+          </Routes>
+        </AuthGate>
         <Toaster />
       </BrowserRouter>
     </TooltipProvider>
@@ -62,6 +96,7 @@ const Subscriptions = React.lazy(() => import("./pages/Subscriptions").then(m =>
 const Users = React.lazy(() => import("./pages/Users").then(m => ({ default: m.Users })));
 const AccessControl = React.lazy(() => import("./pages/AccessControl").then(m => ({ default: m.AccessControl })));
 const PartnerConsole = React.lazy(() => import("./pages/PartnerConsole").then(m => ({ default: m.PartnerConsole })));
+const LoginPage = React.lazy(() => import("./pages/Login").then(m => ({ default: m.LoginPage })));
 const APIKeys = React.lazy(() => import("./pages/APIKeys").then(m => ({ default: m.APIKeys })));
 const Reports = React.lazy(() => import("./pages/Reports").then(m => ({ default: m.Reports })));
 const VMDashboard = React.lazy(() => import("./pages/VMDashboard").then(m => ({ default: m.VMDashboard })));
