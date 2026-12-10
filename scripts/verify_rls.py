@@ -245,12 +245,16 @@ def main():
         conn, cur = sql_context(tenant_id=tenant_a_id, subject="partner-token")
         violated = False
         try:
+            # Raw SQL must use the enum member NAME ('TENANT_VIEWER'): the
+            # SQLAlchemy Enum column stores names in the partnerrole PG enum
+            # type, not the lowercase Python values.
             cur.execute(
                 "INSERT INTO tenant_memberships (tenant_id, subject, partner_role, is_active) "
-                "VALUES (%s, 'mallory', 'tenant_viewer', true)", (tenant_b_id,))
+                "VALUES (%s, 'mallory', 'TENANT_VIEWER', true)", (tenant_b_id,))
             conn.commit()
-        except Exception as exc:  # RLS WITH CHECK violation
-            violated = True
+        except Exception as exc:  # expected: RLS WITH CHECK violation
+            # Prove it was the policy that blocked us, not e.g. a type error.
+            violated = "row-level security" in str(exc)
             print(f"  cross-tenant insert blocked: {type(exc).__name__}: {exc}")
             conn.rollback()
         conn.close()

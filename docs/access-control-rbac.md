@@ -72,7 +72,16 @@ below are **implemented and tested** (`backend/app/security.py`,
   `role_assignments` with fail-closed policies. Internal tenant-admin and
   role-assignment handlers set the bypass explicitly. The compose
   `rls-init` service applies the script once backend-created tables exist.
-  Not yet live-verified (no Docker/PostgreSQL in the dev environment).
+  Backends must connect as the non-superuser `govapp` role
+  (`deploy/postgres/01-app-role.sql`): superusers bypass RLS
+  unconditionally, and the compose bootstrap user is a superuser.
+  **Live-verified on PostgreSQL 16** via the `RLS Verify` GitHub Actions
+  workflow (`scripts/verify_rls.py` against a postgres service container):
+  fail-closed with no context, bypass visibility, tenant/subject scoping,
+  cross-tenant INSERT blocked by WITH CHECK, and partner endpoints through
+  the app. The local dev machine cannot run PostgreSQL (no Docker, and
+  Windows Application Control blocks portable binaries), so the compose
+  `rls-init` shell entrypoint itself is the only piece not executed there.
 - **Separate partner deployment.** `backend/app/partner_app.py` (run via
   `backend/Dockerfile.partner`) prunes the router to `/api/partner/*` plus
   `/api/health` — internal routes 404 rather than merely rejecting tokens.
@@ -83,9 +92,9 @@ below are **implemented and tested** (`backend/app/security.py`,
   `partner` (partner-backend `:8001`, partner-frontend `:5175`) and
   `postgres` (PostgreSQL + `rls-init`).
 
-Not yet enforced (tracked rollout work, see "Safe rollout"): live PostgreSQL
-RLS verification, partner exports/jobs/cache isolation verification, step-up
-MFA challenges, and the approvals workflow.
+Not yet enforced (tracked rollout work, see "Safe rollout"): partner
+exports/jobs/cache isolation verification, step-up MFA challenges, and the
+approvals workflow.
 
 ### Baseline before RBAC v1
 
@@ -430,14 +439,14 @@ With PostgreSQL (`--profile postgres`), start the backend once so
    tenant-aware storage; test cross-tenant reads, writes, IDs, exports,
    background jobs, caches, and object storage before onboarding a partner.
    ✅ Separate deployment implemented (partner app/frontend/compose profiles,
-   route-pruning tested in a subprocess) and PostgreSQL RLS implemented;
-   ⏳ exports/jobs/cache checks and a live PostgreSQL RLS run still to verify
-   before onboarding a partner.
+   route-pruning tested in a subprocess) and PostgreSQL RLS implemented and
+   live-verified on PostgreSQL 16 in CI (RLS Verify workflow);
+   ⏳ exports/jobs/cache checks still to verify before onboarding a partner.
 7. **Enforce and retire:** require OIDC for production, remove static tokens
    from exposed environments, and enable PostgreSQL row-level security when
    PostgreSQL is the active deployment database. RLS policies ✅ implemented
-   (`deploy/postgres/rls.sql`); live verification pending. Keep
-   `AUTH_ENABLED=false` only for explicit local development.
+   (`deploy/postgres/rls.sql`) and live-verified on PostgreSQL 16 in CI.
+   Keep `AUTH_ENABLED=false` only for explicit local development.
 
 ## Acceptance criteria
 
@@ -446,8 +455,8 @@ Status after RBAC v1 + OIDC/RLS/partner-deployment chunk: permission-per-route
 (unit-tested, live IdP pilot pending), no self-escalation ✅, audience
 separation both directions ✅, cross-tenant summary/membership denied without
 existence leak ✅ (exports/jobs/caches still to verify), tenant context from
-membership ✅, PostgreSQL RLS ✅ implemented (live verification pending),
-separate partner deployment ✅, audited grants ✅, backend regression suite
+membership ✅, PostgreSQL RLS ✅ implemented and live-verified in CI on
+PostgreSQL 16 (RLS Verify workflow), separate partner deployment ✅, audited grants ✅, backend regression suite
 24 tests ✅, frontend (combined + partner-surface) builds ✅.
 
 - Every protected endpoint has a named permission and scope rule; no API
