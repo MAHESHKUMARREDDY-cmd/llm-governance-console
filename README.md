@@ -7,6 +7,7 @@ A local-first portfolio application for managing offline Ollama deployments and 
 - **Netlify demo:** https://illustrious-fox-7e9270.netlify.app
 - **Project idea and original prompt:** [docs/project-brief.md](docs/project-brief.md)
 - **Deployment instructions:** [docs/deployment.md](docs/deployment.md)
+- **Access control and RBAC design:** [docs/access-control-rbac.md](docs/access-control-rbac.md)
 - **Document-to-feature preview:** Open `/feature-preview` in the console to preview Markdown/text and extract feature cards locally.
 
 The Netlify demo is publicly available and runs in safe `VITE_DEMO_MODE`; it does not expose the local backend or infrastructure credentials.

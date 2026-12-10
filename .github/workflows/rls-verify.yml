@@ -1,0 +1,56 @@
+name: RLS Verify
+
+# Live PostgreSQL row-level-security verification (scripts/verify_rls.py)
+# against a real postgres:16 service container. Runs on every push to the
+# verify/rls-live branch (which carries the RBAC/RLS work) and on demand.
+# The dev machine cannot run this locally (no Docker/PostgreSQL, and
+# Windows Application Control blocks portable PostgreSQL binaries).
+
+on:
+  push:
+    branches:
+      - verify/rls-live
+  workflow_dispatch:
+
+jobs:
+  rls-verify:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Ensure psql client
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          psql --version
+
+      - name: Run live RLS verification
+        env:
+          VERIFY_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: python scripts/verify_rls.py

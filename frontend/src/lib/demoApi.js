@@ -15,6 +15,31 @@ const state = {
   users: [{ id: 1, email: "admin@example.com", name: "Demo Administrator", department: "Platform Engineering", role: "admin", is_active: true, created_at: new Date().toISOString() }],
   assignments: [],
   apiKeys: [{ id: 1, platform_id: 1, name: "Azure production", key_prefix: "demo-key", scopes: ["chat", "embeddings"], rate_limit: 1000, expires_at: null, is_active: true, created_at: new Date().toISOString() }],
+  partnerTenants: [
+    { id: 1, name: "Northstar Analytics", slug: "northstar", status: "active", created_by: "admin-token", created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+    { id: 2, name: "Atlas Research Group", slug: "atlas", status: "active", created_by: "admin-token", created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+  ],
+  partnerMemberships: [
+    { id: 1, tenant_id: 1, subject: "partner-token", partner_role: "tenant_owner", is_active: true },
+    { id: 2, tenant_id: 2, subject: "partner-token", partner_role: "tenant_admin", is_active: true },
+  ],
+};
+
+const DEMO_CATALOG = {
+  tiers: {
+    global_admin: ["identity.read", "identity.manage", "access.grant", "access.revoke", "org.read", "org.manage", "tenant.manage", "system.read", "system.configure", "infrastructure.read", "infrastructure.manage", "infrastructure.operate", "inventory.read", "inventory.manage", "governance.read", "governance.manage", "subscription.read", "subscription.manage", "assignment.manage", "usage.read", "budget.read", "api_key.metadata.read", "api_key.metadata.manage", "audit.read", "backup.manage", "backup.restore", "incident.contain"],
+    super_admin: ["identity.read", "identity.manage", "access.grant", "access.revoke", "org.read", "org.manage", "system.read", "infrastructure.read", "inventory.read", "inventory.manage", "governance.read", "governance.manage", "subscription.read", "subscription.manage", "assignment.manage", "usage.read", "budget.read", "api_key.metadata.read", "api_key.metadata.manage", "audit.read"],
+    system_admin: ["system.read", "system.configure", "infrastructure.read", "infrastructure.manage", "infrastructure.operate", "inventory.read", "inventory.manage", "governance.read", "subscription.read", "usage.read", "audit.read", "backup.manage", "backup.restore", "incident.contain"],
+    standard_admin: ["identity.read", "infrastructure.read", "infrastructure.operate", "inventory.read", "inventory.manage", "governance.read", "governance.manage", "subscription.read", "subscription.manage", "assignment.manage", "usage.read", "api_key.metadata.read", "api_key.metadata.manage"],
+    standard_user: ["system.read", "infrastructure.read", "inventory.read", "governance.read", "subscription.read", "usage.read", "api_key.metadata.read"],
+  },
+  partner_roles: {
+    tenant_owner: ["tenant.read", "tenant.settings.manage", "tenant.members.manage", "tenant.inventory.read", "tenant.operate", "tenant.usage.read", "tenant.api_key.request", "tenant.audit.read"],
+    tenant_admin: ["tenant.read", "tenant.settings.manage", "tenant.members.manage", "tenant.inventory.read", "tenant.usage.read", "tenant.api_key.request", "tenant.audit.read"],
+    tenant_operator: ["tenant.read", "tenant.inventory.read", "tenant.operate", "tenant.usage.read"],
+    tenant_analyst: ["tenant.read", "tenant.inventory.read", "tenant.usage.read", "tenant.audit.read"],
+    tenant_viewer: ["tenant.read", "tenant.inventory.read", "tenant.usage.read"],
+  },
 };
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "X-Demo-Mode": "true" } });
@@ -94,6 +119,23 @@ export async function demoFetch(input, init = {}) {
       return json({ name, snapshot: payload.snapshot, status: "created", output: "demo atomic snapshot completed" }, 201);
     }
     if (operation === "restore" && method === "POST") return json({ name, snapshot: payload.snapshot, status: "restored", output: "demo snapshot revert completed" });
+  }
+
+  if (path === "/api/access-control/catalog") return json({ ...DEMO_CATALOG, internal_permissions: DEMO_CATALOG.tiers.global_admin, partner_permissions: DEMO_CATALOG.partner_roles.tenant_owner, tier_rank: { global_admin: 50, super_admin: 40, system_admin: 30, standard_admin: 20, standard_user: 10 }, your_permissions: DEMO_CATALOG.tiers.global_admin, your_tier: "global_admin", your_audience: "internal" });
+  if (path === "/api/access-control/me") return json({ subject: "local-development", role: "admin", tier: "global_admin", audience: "internal", permissions: DEMO_CATALOG.tiers.global_admin, scopes: { scope: "global" }, tenant_id: null });
+  if (path === "/api/access-control/role-assignments" || path === "/api/access-control/audit") return json([]);
+  if (path === "/api/access-control/tenants") {
+    if (method === "POST") { const item = { ...payload, id: Date.now(), slug: payload.slug || payload.name?.toLowerCase().replace(/\s+/g, "-"), status: payload.status || "provisioning", created_by: "local-development", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; state.partnerTenants.push(item); return json(item, 201); }
+    return json(state.partnerTenants);
+  }
+  if (path === "/api/partner/me/tenants") return json(state.partnerMemberships.filter((m) => m.is_active).map((m) => { const t = state.partnerTenants.find((x) => x.id === m.tenant_id); return { tenant_id: m.tenant_id, name: t?.name, slug: t?.slug, status: t?.status, your_role: m.partner_role, your_permissions: DEMO_CATALOG.partner_roles[m.partner_role] || [] }; }));
+  const partnerSummary = path.match(/^\/api\/partner\/tenants\/(\d+)\/summary$/);
+  if (partnerSummary) {
+    const tenantId = Number(partnerSummary[1]);
+    const membership = state.partnerMemberships.find((m) => m.tenant_id === tenantId && m.is_active);
+    const tenant = state.partnerTenants.find((t) => t.id === tenantId);
+    if (!membership || !tenant) return json({ detail: "Tenant not found" }, 404);
+    return json({ tenant_id: tenant.id, name: tenant.name, slug: tenant.slug, status: tenant.status, your_role: membership.partner_role, your_permissions: DEMO_CATALOG.partner_roles[membership.partner_role] || [], member_count: state.partnerMemberships.filter((m) => m.tenant_id === tenantId).length });
   }
 
   if (path.match(/^\/api\/vm\/vms\/\d+\/(start|stop|restart)$/) && method === "POST") {

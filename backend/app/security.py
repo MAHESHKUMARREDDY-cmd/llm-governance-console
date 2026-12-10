@@ -1,47 +1,478 @@
-"""Authentication and role checks for the local governance API.
+"""Authentication, tiered RBAC, and partner-audience checks.
 
-Production deployments must set AUTH_ENABLED=true and provide distinct
-ADMIN_AUTH_TOKEN and VIEWER_AUTH_TOKEN values through a secret manager.
-Development is intentionally explicit: the repository launcher sets
-AUTH_ENABLED=false for the local UI only.
+Zero-disruption compatibility contract (preserved from the original module):
+
+* ``AUTH_ENABLED=false`` still yields a single local-development ``admin``.
+* ``ADMIN_AUTH_TOKEN`` still yields ``role="admin"`` and
+  ``VIEWER_AUTH_TOKEN`` still yields ``role="viewer"``.
+* ``current_user`` still returns a dict with ``subject`` and ``role`` keys,
+  and ``require_admin`` still exists for legacy callers.
+
+On top of that legacy surface this module adds:
+
+* a five-tier internal hierarchy (Global Admin, Super Admin, System Admin,
+  Standard Admin, Standard User) mapped to a granular permission catalog;
+* optional per-tier bearer tokens (``GLOBAL_ADMIN_AUTH_TOKEN``,
+  ``SUPER_ADMIN_AUTH_TOKEN``, ``SYSTEM_ADMIN_AUTH_TOKEN``,
+  ``STANDARD_ADMIN_AUTH_TOKEN``, ``STANDARD_USER_AUTH_TOKEN``) so a tier can
+  be exercised before an OIDC provider is wired in;
+* a partner audience (``PARTNER_AUTH_TOKEN``) whose permissions are disjoint
+  from every internal permission, enforced by :func:`enforce_audience`;
+* OIDC bearer verification against the provider JWKS (RS256, issuer,
+  audience, expiry) via :func:`verify_oidc_token`, with claim-to-tier
+  mapping in :func:`identity_from_oidc_claims`. Configure with
+  ``OIDC_ISSUER``/``OIDC_JWKS_URL`` plus ``OIDC_AUDIENCE`` and optionally
+  ``OIDC_PARTNER_AUDIENCE``; static tokens keep working alongside it.
+
+Production deployments must set ``AUTH_ENABLED=true`` and provide distinct
+tokens through a secret manager. ``AUTH_ENABLED=false`` is for the local UI
+only and bypasses audience separation, exactly as it bypassed authentication
+before RBAC existed.
 """
 
+import base64
 import hmac
+import json
 import os
+import time
 from typing import TypedDict
 
-from fastapi import Depends, HTTPException, status
+import httpx
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 
 class AuthenticatedUser(TypedDict):
     subject: str
     role: str
+    tier: str | None
+    permissions: list[str]
+    scopes: dict
+    audience: str  # "internal" | "partner"
+    tenant_id: int | None
+    email: str | None
 
 
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
 ADMIN_AUTH_TOKEN = os.getenv("ADMIN_AUTH_TOKEN", "")
 VIEWER_AUTH_TOKEN = os.getenv("VIEWER_AUTH_TOKEN", "")
+GLOBAL_ADMIN_AUTH_TOKEN = os.getenv("GLOBAL_ADMIN_AUTH_TOKEN", "")
+SUPER_ADMIN_AUTH_TOKEN = os.getenv("SUPER_ADMIN_AUTH_TOKEN", "")
+SYSTEM_ADMIN_AUTH_TOKEN = os.getenv("SYSTEM_ADMIN_AUTH_TOKEN", "")
+STANDARD_ADMIN_AUTH_TOKEN = os.getenv("STANDARD_ADMIN_AUTH_TOKEN", "")
+STANDARD_USER_AUTH_TOKEN = os.getenv("STANDARD_USER_AUTH_TOKEN", "")
+PARTNER_AUTH_TOKEN = os.getenv("PARTNER_AUTH_TOKEN", "")
 bearer = HTTPBearer(auto_error=False)
+
+# OIDC transport configuration. When OIDC_ISSUER (or OIDC_JWKS_URL) and at
+# least one audience are configured, JWT bearer tokens are verified against
+# the provider JWKS (RS256) before claim mapping. Static tokens keep working
+# in the same deployment, so this is additive, not a flag-day cutover.
+OIDC_ISSUER = os.getenv("OIDC_ISSUER", "").rstrip("/")
+OIDC_AUDIENCE = os.getenv("OIDC_AUDIENCE", "")
+OIDC_PARTNER_AUDIENCE = os.getenv("OIDC_PARTNER_AUDIENCE", "")
+OIDC_JWKS_URL = os.getenv("OIDC_JWKS_URL", "")
+OIDC_ROLES_CLAIM = os.getenv("OIDC_ROLES_CLAIM", "roles")
+OIDC_JWKS_CACHE_TTL = int(os.getenv("OIDC_JWKS_CACHE_TTL", "300"))
+OIDC_CLOCK_SKEW_SECONDS = int(os.getenv("OIDC_CLOCK_SKEW_SECONDS", "60"))
+_oidc_jwks_cache: dict = {"keys": [], "fetched_at": 0.0}
+
+# ---------------------------------------------------------------------------
+# Permission catalog
+# ---------------------------------------------------------------------------
+
+INTERNAL_PERMISSIONS = [
+    "identity.read",
+    "identity.manage",
+    "access.grant",
+    "access.revoke",
+    "org.read",
+    "org.manage",
+    "tenant.manage",
+    "system.read",
+    "system.configure",
+    "infrastructure.read",
+    "infrastructure.manage",
+    "infrastructure.operate",
+    "inventory.read",
+    "inventory.manage",
+    "governance.read",
+    "governance.manage",
+    "subscription.read",
+    "subscription.manage",
+    "assignment.manage",
+    "usage.read",
+    "budget.read",
+    "api_key.metadata.read",
+    "api_key.metadata.manage",
+    "audit.read",
+    "backup.manage",
+    "backup.restore",
+    "incident.contain",
+]
+
+PARTNER_PERMISSIONS = [
+    "tenant.read",
+    "tenant.settings.manage",
+    "tenant.members.manage",
+    "tenant.inventory.read",
+    "tenant.operate",
+    "tenant.usage.read",
+    "tenant.api_key.request",
+    "tenant.audit.read",
+]
+
+# Tier rank is used only to stop a caller granting a tier at or above their
+# own. It does NOT imply permission inheritance between tiers: System Admin
+# is not a Super Admin, and vice versa.
+TIER_RANK = {
+    "global_admin": 50,
+    "super_admin": 40,
+    "system_admin": 30,
+    "standard_admin": 20,
+    "standard_user": 10,
+}
+
+ROLE_PERMISSIONS: dict[str, list[str]] = {
+    "global_admin": list(INTERNAL_PERMISSIONS),
+    "super_admin": [
+        "identity.read", "identity.manage", "access.grant", "access.revoke",
+        "org.read", "org.manage",
+        "system.read",
+        "infrastructure.read",
+        "inventory.read", "inventory.manage",
+        "governance.read", "governance.manage",
+        "subscription.read", "subscription.manage", "assignment.manage",
+        "usage.read", "budget.read",
+        "api_key.metadata.read", "api_key.metadata.manage",
+        "audit.read",
+    ],
+    "system_admin": [
+        "system.read", "system.configure",
+        "infrastructure.read", "infrastructure.manage", "infrastructure.operate",
+        "inventory.read", "inventory.manage",
+        "governance.read",
+        "subscription.read",
+        "usage.read",
+        "audit.read",
+        "backup.manage", "backup.restore",
+        "incident.contain",
+    ],
+    "standard_admin": [
+        "identity.read",
+        "infrastructure.read", "infrastructure.operate",
+        "inventory.read", "inventory.manage",
+        "governance.read", "governance.manage",
+        "subscription.read", "subscription.manage", "assignment.manage",
+        "usage.read",
+        "api_key.metadata.read", "api_key.metadata.manage",
+    ],
+    "standard_user": [
+        "system.read",
+        "infrastructure.read",
+        "inventory.read",
+        "governance.read",
+        "subscription.read",
+        "usage.read",
+        "api_key.metadata.read",
+    ],
+}
+
+PARTNER_ROLE_PERMISSIONS: dict[str, list[str]] = {
+    "tenant_owner": list(PARTNER_PERMISSIONS),
+    "tenant_admin": [
+        "tenant.read", "tenant.settings.manage", "tenant.members.manage",
+        "tenant.inventory.read", "tenant.usage.read", "tenant.api_key.request",
+        "tenant.audit.read",
+    ],
+    "tenant_operator": ["tenant.read", "tenant.inventory.read", "tenant.operate", "tenant.usage.read"],
+    "tenant_analyst": ["tenant.read", "tenant.inventory.read", "tenant.usage.read", "tenant.audit.read"],
+    "tenant_viewer": ["tenant.read", "tenant.inventory.read", "tenant.usage.read"],
+}
+
+TIER_TOKENS = [
+    ("global_admin", "global-admin-token"),
+    ("super_admin", "super-admin-token"),
+    ("system_admin", "system-admin-token"),
+    ("standard_admin", "standard-admin-token"),
+    ("standard_user", "standard-user-token"),
+]
+
+_TIER_TOKEN_ENV = {
+    "global_admin": "GLOBAL_ADMIN_AUTH_TOKEN",
+    "super_admin": "SUPER_ADMIN_AUTH_TOKEN",
+    "system_admin": "SYSTEM_ADMIN_AUTH_TOKEN",
+    "standard_admin": "STANDARD_ADMIN_AUTH_TOKEN",
+    "standard_user": "STANDARD_USER_AUTH_TOKEN",
+}
+
+
+def _tier_token(tier: str) -> str:
+    # Resolved through globals() so tests/deployments can rotate values
+    # without re-importing the module.
+    return globals().get(_TIER_TOKEN_ENV[tier], "") or ""
+
+
+def _identity(subject: str, role: str, tier: str | None, audience: str,
+              permissions: list[str], scopes: dict | None = None,
+              email: str | None = None) -> AuthenticatedUser:
+    return {
+        "subject": subject,
+        "role": role,
+        "tier": tier,
+        "permissions": list(permissions),
+        "scopes": scopes or {"scope": "global" if tier == "global_admin" else "assigned"},
+        "audience": audience,
+        "tenant_id": None,
+        "email": email,
+    }
+
+
+def has_permission(user: AuthenticatedUser, permission: str) -> bool:
+    return permission in (user.get("permissions") or [])
+
+
+def identity_from_oidc_claims(claims: dict, audience: str = "internal") -> AuthenticatedUser:
+    """Map *validated* OIDC claims to an identity for one audience.
+
+    Signature/issuer/audience/expiry validation happens in
+    :func:`verify_oidc_token` before this is called. The roles claim
+    (``OIDC_ROLES_CLAIM``, default ``roles``, plus ``groups``) is matched
+    against known tier names; the highest-ranked mapped tier wins.
+    Unknown/missing roles fall back to Standard User so a valid sign-in
+    never silently becomes an admin. Partner-audience claims never map to
+    internal tiers.
+    """
+    subject = str(claims.get("sub") or "")
+    if not subject:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC subject missing")
+    email = claims.get("email")
+    email = str(email) if email else None
+    if audience == "partner":
+        return _identity(subject, "partner", None, "partner", PARTNER_PERMISSIONS, email=email)
+    presented = set(claims.get(OIDC_ROLES_CLAIM) or []) | set(claims.get("groups") or [])
+    tier = "standard_user"
+    for candidate in ROLE_PERMISSIONS:
+        if candidate in presented and TIER_RANK[candidate] > TIER_RANK[tier]:
+            tier = candidate
+    return _identity(subject, tier, tier, "internal", ROLE_PERMISSIONS[tier], email=email)
+
+
+# ---------------------------------------------------------------------------
+# OIDC JWT verification against provider JWKS (RS256)
+# ---------------------------------------------------------------------------
+
+def _oidc_configured() -> bool:
+    return bool((OIDC_ISSUER or OIDC_JWKS_URL) and (OIDC_AUDIENCE or OIDC_PARTNER_AUDIENCE))
+
+
+def _jwks_url() -> str:
+    return OIDC_JWKS_URL or f"{OIDC_ISSUER}/.well-known/jwks.json"
+
+
+def _fetch_jwks(url: str) -> list:
+    try:
+        response = httpx.get(url, timeout=5)
+        response.raise_for_status()
+        keys = response.json().get("keys", [])
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail=f"OIDC JWKS unavailable: {exc}") from exc
+    if not isinstance(keys, list) or not keys:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC JWKS has no keys")
+    return keys
+
+
+def _get_jwk(kid: str) -> dict:
+    now = time.time()
+    cache = _oidc_jwks_cache
+    fresh = cache["keys"] and (now - cache["fetched_at"]) < OIDC_JWKS_CACHE_TTL
+    match = next((k for k in cache["keys"] if k.get("kid") == kid), None) if fresh else None
+    if match is None:
+        # Unknown kid or stale cache: refetch once (covers key rotation).
+        cache["keys"] = _fetch_jwks(_jwks_url())
+        cache["fetched_at"] = now
+        match = next((k for k in cache["keys"] if k.get("kid") == kid), None)
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC signing key not found")
+    return match
+
+
+def _b64url_decode(segment: str) -> bytes:
+    return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+
+
+def _verify_rs256(signing_input: bytes, signature: bytes, jwk: dict) -> None:
+    if jwk.get("kty") != "RSA":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC key is not RSA")
+    try:
+        numbers = rsa.RSAPublicNumbers(
+            e=int.from_bytes(_b64url_decode(jwk["e"]), "big"),
+            n=int.from_bytes(_b64url_decode(jwk["n"]), "big"),
+        )
+        numbers.public_key().verify(signature, signing_input, padding.PKCS1v15(), hashes.SHA256())
+    except InvalidSignature as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="OIDC token signature invalid") from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="OIDC signing key malformed") from exc
+
+
+def verify_oidc_token(token: str) -> tuple[dict, str]:
+    """Verify a JWT against the configured JWKS; return (claims, audience).
+
+    Fails closed: malformed tokens, unknown kids, bad signatures, wrong
+    issuer, wrong audience, and expired/not-yet-valid tokens are all 401.
+    Only RS256 is accepted — ``alg=none`` and HMAC algorithms are rejected
+    before any key lookup.
+    """
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed OIDC token")
+    try:
+        header = json.loads(_b64url_decode(parts[0]))
+        claims = json.loads(_b64url_decode(parts[1]))
+        signature = _b64url_decode(parts[2])
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Malformed OIDC token") from exc
+    if header.get("alg") != "RS256":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="OIDC token alg not allowed")
+    jwk = _get_jwk(str(header.get("kid") or ""))
+    _verify_rs256(f"{parts[0]}.{parts[1]}".encode(), signature, jwk)
+
+    now = int(time.time())
+    exp = claims.get("exp")
+    if not isinstance(exp, (int, float)) or exp < now - OIDC_CLOCK_SKEW_SECONDS:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC token expired")
+    nbf = claims.get("nbf")
+    if isinstance(nbf, (int, float)) and nbf > now + OIDC_CLOCK_SKEW_SECONDS:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC token not yet valid")
+    if OIDC_ISSUER and claims.get("iss") != OIDC_ISSUER:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC issuer mismatch")
+    audiences = claims.get("aud")
+    audiences = [audiences] if isinstance(audiences, str) else list(audiences or [])
+    if OIDC_PARTNER_AUDIENCE and OIDC_PARTNER_AUDIENCE in audiences:
+        return claims, "partner"
+    if OIDC_AUDIENCE and OIDC_AUDIENCE in audiences:
+        return claims, "internal"
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC audience mismatch")
 
 
 def current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
 ) -> AuthenticatedUser:
     if not AUTH_ENABLED:
-        return {"subject": "local-development", "role": "admin"}
+        return _identity("local-development", "admin", "global_admin", "internal",
+                         ROLE_PERMISSIONS["global_admin"])
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bearer authentication required")
 
     token = credentials.credentials
+    # Legacy tokens first: existing deployments keep working unchanged.
     if ADMIN_AUTH_TOKEN and hmac.compare_digest(token, ADMIN_AUTH_TOKEN):
-        return {"subject": "admin-token", "role": "admin"}
+        return _identity("admin-token", "admin", "global_admin", "internal",
+                         ROLE_PERMISSIONS["global_admin"])
     if VIEWER_AUTH_TOKEN and hmac.compare_digest(token, VIEWER_AUTH_TOKEN):
-        return {"subject": "viewer-token", "role": "viewer"}
+        return _identity("viewer-token", "viewer", "standard_user", "internal",
+                         ROLE_PERMISSIONS["standard_user"])
+    for tier, subject in TIER_TOKENS:
+        configured = _tier_token(tier)
+        if configured and hmac.compare_digest(token, configured):
+            return _identity(subject, tier, tier, "internal", ROLE_PERMISSIONS[tier])
+    if PARTNER_AUTH_TOKEN and hmac.compare_digest(token, PARTNER_AUTH_TOKEN):
+        # Partner permissions are resolved per-tenant-membership in handlers;
+        # the token alone only establishes the partner audience.
+        return _identity("partner-token", "partner", None, "partner", list(PARTNER_PERMISSIONS))
+    if token.count(".") == 2 and _oidc_configured():
+        claims, audience = verify_oidc_token(token)
+        return identity_from_oidc_claims(claims, audience)
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token")
 
 
+def enforce_audience(request: Request, user: AuthenticatedUser = Depends(current_user)) -> AuthenticatedUser:
+    """Keep the internal and partner audiences disjoint on a shared app.
+
+    Partner paths require a partner-audience identity; every other path
+    requires an internal identity. Local development (``AUTH_ENABLED=false``)
+    bypasses this check, matching its existing authentication bypass.
+    Production should still split the partner console onto its own origin,
+    app registration, and deployment (see docs/access-control-rbac.md).
+    """
+    if not AUTH_ENABLED:
+        return user
+    is_partner_path = request.url.path.startswith("/api/partner/")
+    if is_partner_path and user.get("audience") != "partner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Partner-audience authentication required")
+    if not is_partner_path and user.get("audience") != "internal":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Internal-audience authentication required")
+    return user
+
+
+def require_permission(permission: str):
+    """Dependency factory enforcing one named internal permission."""
+
+    def dependency(user: AuthenticatedUser = Depends(current_user)) -> AuthenticatedUser:
+        if not has_permission(user, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Permission '{permission}' required",
+            )
+        return user
+
+    dependency.__name__ = f"require_{permission.replace('.', '_')}"
+    return dependency
+
+
+def require_any_permission(*permissions: str):
+    """Dependency factory: caller needs at least one of the permissions."""
+
+    def dependency(user: AuthenticatedUser = Depends(current_user)) -> AuthenticatedUser:
+        if not any(has_permission(user, permission) for permission in permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"One of {list(permissions)} required",
+            )
+        return user
+
+    return dependency
+
+
+def require_partner_permission(permission: str):
+    """Dependency factory enforcing one named partner permission.
+
+    Tenant membership/role is still checked in the handler; this only proves
+    the caller belongs to the partner audience with that base permission.
+    """
+
+    def dependency(user: AuthenticatedUser = Depends(current_user)) -> AuthenticatedUser:
+        if not AUTH_ENABLED:
+            return user
+        if user.get("audience") != "partner" or not has_permission(user, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Partner permission '{permission}' required",
+            )
+        return user
+
+    dependency.__name__ = f"require_partner_{permission.replace('.', '_')}"
+    return dependency
+
+
 def require_admin(user: AuthenticatedUser = Depends(current_user)) -> AuthenticatedUser:
-    if user["role"] != "admin":
+    """Legacy guard, preserved for compatibility.
+
+    Only the legacy admin token, a Global Admin tier token, or the local
+    development identity pass — exactly the callers that passed before RBAC.
+    New endpoints should prefer :func:`require_permission`.
+    """
+    if user["role"] != "admin" and user.get("tier") != "global_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator role required")
     return user
