@@ -8,7 +8,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from sqlalchemy import Column, Float, Integer, String, Date, DateTime, UniqueConstraint, create_engine, select, text, ForeignKey, Enum, Text, Boolean, JSON
+from sqlalchemy import Column, Float, Integer, String, Date, DateTime, UniqueConstraint, create_engine, inspect, select, text, ForeignKey, Enum, Text, Boolean, JSON
 from sqlalchemy.orm import DeclarativeBase, Session, relationship
 from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
@@ -24,10 +24,13 @@ from .security import (
     current_user,
     enforce_audience,
     has_permission,
+    hash_password,
+    issue_login_token,
     require_admin,
     require_any_permission,
     require_partner_permission,
     require_permission,
+    verify_password,
 )
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./llm_governance.db")
@@ -221,9 +224,18 @@ class User(Base):
     name = Column(String, nullable=False)
     department = Column(String, nullable=True)
     role = Column(String, nullable=True)
+    # Write-only credential material: PBKDF2 hash set via UserCreate.password
+    # or the login bootstrap/seed below. Never serialized (UserRead has no
+    # such field); NULL means password login is disabled for this account.
+    password_hash = Column(String, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    @property
+    def has_password(self) -> bool:
+        """Whether password login is enabled for this account (hash never exposed)."""
+        return bool(self.password_hash)
 
     assignments = relationship("UserAssignment", back_populates="user", cascade="all, delete-orphan")
 
@@ -525,6 +537,114 @@ class AccessAuditEvent(Base):
 Base.metadata.create_all(engine)
 
 
+def _ensure_additive_columns() -> None:
+    """Additive-only schema evolution for existing databases.
+
+    create_all never alters existing tables, so columns added after a
+    database was first created (currently users.password_hash for password
+    login) are appended explicitly. Safe to run on every startup.
+    """
+    columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "password_hash" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR"))
+
+
+def _find_user_by_email(session: Session, email: str) -> User | None:
+    normalized = (email or "").strip().lower()
+    for record in session.scalars(select(User)).all():
+        if record.email.strip().lower() == normalized:
+            return record
+    return None
+
+
+def _ensure_local_user(session: Session, *, email: str, name: str, password: str,
+                       role: str | None, department: str | None = None) -> User:
+    record = _find_user_by_email(session, email)
+    if record is None:
+        record = User(email=email.strip().lower(), name=name, department=department,
+                      role=role, password_hash=hash_password(password), is_active=True)
+        session.add(record)
+        session.flush()
+    else:
+        if not record.password_hash:
+            record.password_hash = hash_password(password)
+        record.is_active = True
+    return record
+
+
+def _bootstrap_and_seed_accounts() -> None:
+    """Optional first-admin bootstrap + gated local demo seed.
+
+    * BOOTSTRAP_ADMIN_PASSWORD set -> ensures that admin user exists (or
+      gains a password) so a fresh AUTH_ENABLED=true deployment is not
+      locked out. Email from BOOTSTRAP_ADMIN_EMAIL (default
+      admin@llm.local).
+    * SEED_DEMO_DATA=true additionally seeds two partner tenants with
+      partner login users (SEED_PARTNER_PASSWORD, default Partner@123)
+      and a standard-admin staff user (SEED_STAFF_PASSWORD, default
+      Support@123). Local/demo only — never enable in production.
+    """
+    bootstrap_password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "").strip()
+    seed_demo = os.getenv("SEED_DEMO_DATA", "").strip().lower() in {"1", "true", "yes", "on"}
+    if not bootstrap_password and not seed_demo:
+        return
+    with Session(engine) as session:
+        if engine.dialect.name == "postgresql":
+            # Seeding touches RLS-protected tenant tables; this is the
+            # internal setup path, equivalent to _rls_context(bypass=True)
+            # (defined later in this module).
+            session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
+        if bootstrap_password:
+            _ensure_local_user(
+                session,
+                email=os.getenv("BOOTSTRAP_ADMIN_EMAIL", "admin@llm.local"),
+                name="Local Administrator",
+                password=bootstrap_password,
+                role="admin",
+                department="Platform Engineering",
+            )
+        if seed_demo:
+            _ensure_local_user(
+                session, email="helpdesk@llm.local", name="IT Support (Demo)",
+                password=os.getenv("SEED_STAFF_PASSWORD", "Support@123"),
+                role="standard_admin", department="IT Support",
+            )
+            partner_password = os.getenv("SEED_PARTNER_PASSWORD", "Partner@123")
+            seeded = [
+                ("Northstar Analytics", "northstar", "partner@northstar.local", "Northstar Owner", PartnerRole.TENANT_OWNER),
+                ("Atlas Research Group", "atlas", "partner@atlas.local", "Atlas Admin", PartnerRole.TENANT_ADMIN),
+            ]
+            for tenant_name, slug, email, display_name, partner_role in seeded:
+                tenant = session.scalars(
+                    select(PartnerTenant).where(PartnerTenant.slug == slug)
+                ).first()
+                if tenant is None:
+                    tenant = PartnerTenant(name=tenant_name, slug=slug, status="active", created_by="seed")
+                    session.add(tenant)
+                    session.flush()
+                _ensure_local_user(session, email=email, name=display_name,
+                                   password=partner_password, role="partner")
+                membership = session.scalars(
+                    select(TenantMembership).where(
+                        TenantMembership.tenant_id == tenant.id,
+                        TenantMembership.subject == email,
+                    )
+                ).first()
+                if membership is None:
+                    session.add(TenantMembership(
+                        tenant_id=tenant.id, subject=email,
+                        partner_role=partner_role, is_active=True, invited_by="seed",
+                    ))
+                elif not membership.is_active:
+                    membership.is_active = True
+        session.commit()
+
+
+_ensure_additive_columns()
+_bootstrap_and_seed_accounts()
+
+
 # ==================== PYDANTIC SCHEMAS ====================
 
 class OllamaServerCreate(BaseModel):
@@ -682,16 +802,23 @@ class APIKeyRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserCreate(BaseModel):
+class UserCreateBase(BaseModel):
     email: str
     name: str
     department: Optional[str] = None
     role: Optional[str] = None
 
 
-class UserRead(UserCreate):
+class UserCreate(UserCreateBase):
+    # Write-only: hashed into users.password_hash by the handlers and never
+    # present on UserRead. Omit/None on PATCH to keep the current password.
+    password: Optional[str] = Field(default=None, min_length=8)
+
+
+class UserRead(UserCreateBase):
     id: int
     is_active: bool
+    has_password: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -1182,6 +1309,125 @@ def _rls_context(session: Session, *, tenant_id: int | None = None,
 
 def _slugify(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in value.lower()).strip("-") or "tenant"
+
+
+# ==================== Local username/password login ====================
+# POST /api/auth/login is public (security.LOGIN_PATH exemption in
+# current_user/enforce_audience): it verifies the user's PBKDF2 password
+# hash and issues a signed login token (security.issue_login_token) for
+# either the internal or the partner audience. Internal tier resolution:
+# highest active RoleAssignment for the account email wins; otherwise the
+# legacy users.role display value maps through _LEGACY_LOGIN_TIERS
+# (admin -> global_admin, viewer/user -> standard_user, unknown ->
+# standard_user). Partner-audience tokens require an active
+# TenantMembership whose subject is the account email (case-insensitive);
+# partner tenants are still re-resolved per request in the partner
+# handlers — the token alone never scopes tenant data.
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+    audience: str = "internal"  # internal | partner | auto
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    audience: str
+    subject: str
+    email: str
+    tier: Optional[str] = None
+    tenant_ids: list[int] = []
+
+
+_LEGACY_LOGIN_TIERS = {
+    "admin": "global_admin",
+    "global_admin": "global_admin",
+    "super_admin": "super_admin",
+    "system_admin": "system_admin",
+    "standard_admin": "standard_admin",
+    "viewer": "standard_user",
+    "user": "standard_user",
+    "standard_user": "standard_user",
+}
+
+
+def _explicit_login_tier(session: Session, email: str) -> str | None:
+    tiers = [
+        grant.tier
+        for grant in session.scalars(
+            select(RoleAssignment).where(
+                RoleAssignment.subject == email, RoleAssignment.is_active == True  # noqa: E712
+            )
+        ).all()
+        if grant.tier in ROLE_PERMISSIONS
+    ]
+    if not tiers:
+        return None
+    return max(tiers, key=lambda tier: TIER_RANK[tier])
+
+
+def _login_memberships(session: Session, email: str) -> list[TenantMembership]:
+    rows = session.scalars(
+        select(TenantMembership).where(TenantMembership.is_active == True)  # noqa: E712
+    ).all()
+    return [m for m in rows if m.subject.strip().lower() == email]
+
+
+@app.post("/api/auth/login", response_model=LoginResponse)
+def login(data: LoginRequest):
+    email = data.email.strip().lower()
+    audience = (data.audience or "internal").strip().lower()
+    if audience not in {"internal", "partner", "auto"}:
+        raise HTTPException(status_code=422, detail="audience must be internal, partner, or auto")
+    with Session(engine) as session:
+        _rls_context(session, bypass=True)
+        record = _find_user_by_email(session, email)
+        if not record or not record.is_active or not verify_password(data.password, record.password_hash):
+            _audit(session, email or "unknown", "auth.login", "user", None,
+                   outcome="failure", details={"reason": "invalid_credentials"})
+            session.commit()
+            # Same message for unknown email, inactive account, and bad
+            # password: no account enumeration.
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+        account_email = record.email.strip().lower()
+        memberships = _login_memberships(session, account_email)
+        explicit_tier = _explicit_login_tier(session, record.email)
+        legacy_tier = _LEGACY_LOGIN_TIERS.get((record.role or "").strip().lower())
+        is_partner_account = (record.role or "").strip().lower() == "partner"
+        if audience == "auto":
+            audience = "partner" if (
+                memberships and not explicit_tier
+                and (is_partner_account or not legacy_tier or legacy_tier == "standard_user")
+            ) else "internal"
+
+        if audience == "partner":
+            if not memberships:
+                raise HTTPException(status_code=403, detail="No active partner tenant membership for this account")
+            identity: AuthenticatedUser = {
+                "subject": record.email, "role": "partner", "tier": None,
+                "permissions": list(PARTNER_PERMISSIONS), "scopes": {"scope": "tenant"},
+                "audience": "partner", "tenant_id": None, "email": record.email,
+            }
+        else:
+            if is_partner_account and not explicit_tier:
+                raise HTTPException(status_code=403, detail="Partner accounts must use the partner sign-in")
+            tier = explicit_tier or legacy_tier or "standard_user"
+            identity = {
+                "subject": record.email, "role": tier, "tier": tier,
+                "permissions": ROLE_PERMISSIONS[tier],
+                "scopes": {"scope": "global" if tier == "global_admin" else "assigned"},
+                "audience": "internal", "tenant_id": None, "email": record.email,
+            }
+        token = issue_login_token(identity)
+        _audit(session, record.email, "auth.login", "user", str(record.id),
+               details={"audience": audience, "tier": identity.get("tier")})
+        session.commit()
+        return LoginResponse(
+            access_token=token, audience=audience, subject=record.email,
+            email=record.email, tier=identity.get("tier"),
+            tenant_ids=sorted({m.tenant_id for m in memberships}),
+        )
 
 
 @app.get("/api/access-control/me", response_model=MeResponse)
@@ -2258,7 +2504,8 @@ def create_user(data: UserCreate):
         if existing:
             raise HTTPException(status_code=409, detail="Email already exists")
 
-        user = User(**data.model_dump())
+        user = User(**data.model_dump(exclude={"password"}),
+                    password_hash=hash_password(data.password) if data.password else None)
         session.add(user)
         session.commit()
         session.refresh(user)
@@ -2274,8 +2521,10 @@ def update_user(user_id: int, data: UserCreate):
         duplicate = session.scalars(select(User).where(User.email == data.email, User.id != user_id)).first()
         if duplicate:
             raise HTTPException(status_code=409, detail="Email already exists")
-        for field, value in data.model_dump(exclude_unset=True).items():
+        for field, value in data.model_dump(exclude_unset=True, exclude={"password"}).items():
             setattr(user, field, value)
+        if data.password:
+            user.password_hash = hash_password(data.password)
         user.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(user)

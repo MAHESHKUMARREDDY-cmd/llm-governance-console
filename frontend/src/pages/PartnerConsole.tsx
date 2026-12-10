@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Building2, LockKeyhole, Shield, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { signOut } from "@/lib/demoApi";
 
 /**
  * Standalone partner-facing shell (route: /partner).
@@ -28,8 +29,12 @@ const FALLBACK_TENANTS: TenantSummary[] = [
 ];
 
 export function PartnerConsole() {
-  const [tenants, setTenants] = useState<TenantSummary[]>(FALLBACK_TENANTS);
-  const [selectedId, setSelectedId] = useState<number>(FALLBACK_TENANTS[0].tenant_id);
+  // Sample tenants are shown ONLY in the public demo build. A real sign-in
+  // starts empty and populates from verified memberships; an account with
+  // no memberships sees an explicit empty state, never invented tenants.
+  const demoMode = import.meta.env.VITE_DEMO_MODE === "true";
+  const [tenants, setTenants] = useState<TenantSummary[]>(demoMode ? FALLBACK_TENANTS : []);
+  const [selectedId, setSelectedId] = useState<number>(demoMode ? FALLBACK_TENANTS[0].tenant_id : 0);
   const [live, setLive] = useState(false);
 
   useEffect(() => {
@@ -64,7 +69,7 @@ export function PartnerConsole() {
             <span className="rounded-lg bg-violet-100 p-2 text-violet-800"><Building2 className="h-5 w-5" /></span>
             <h1 className="text-3xl font-bold tracking-tight">Partner Console</h1>
             <Badge variant="outline" className={live ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-amber-300 bg-amber-50 text-amber-800"}>
-              {live ? "Partner audience · membership enforced" : "Demo data"}
+              {live ? "Partner audience · membership enforced" : demoMode ? "Demo data" : "No live membership"}
             </Badge>
           </div>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -72,9 +77,20 @@ export function PartnerConsole() {
             server-side; internal governance data, other tenants, and secret values are never reachable from here.
           </p>
         </div>
-        <a href="/dashboard" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground hover:bg-muted">
-          <LockKeyhole className="h-3.5 w-3.5" /> Internal console (separate sign-in)
-        </a>
+        <div className="flex items-center gap-2">
+          <a href="/dashboard" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground hover:bg-muted">
+            <LockKeyhole className="h-3.5 w-3.5" /> Internal console (separate sign-in)
+          </a>
+          {!demoMode && (
+            <button
+              type="button"
+              onClick={signOut}
+              className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
+            >
+              Sign out
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
@@ -97,6 +113,16 @@ export function PartnerConsole() {
                 <p className="mt-1 text-xs text-muted-foreground">{tenant.slug} · {tenant.your_role.replace(/_/g, " ")}</p>
               </button>
             ))}
+            {!tenants.length && (
+              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">No active tenant memberships</p>
+                <p className="mt-1">
+                  This account is not a member of any partner tenant yet. Ask an internal administrator to
+                  invite your email address, then{" "}
+                  <a href="/login" className="font-medium text-primary underline">sign in with your partner account</a>.
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
 

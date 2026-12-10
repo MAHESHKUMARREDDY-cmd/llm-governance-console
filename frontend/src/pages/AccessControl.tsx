@@ -12,7 +12,10 @@ import {
   Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const internalRoles = [
@@ -96,23 +99,101 @@ function AccessLevel({ value }: { value: string }) {
 }
 
 export function AccessControl() {
+  const isDemo = import.meta.env.VITE_DEMO_MODE === "true";
   const [me, setMe] = useState<{ subject: string; tier: string | null; permissions: string[] } | null>(null);
-  const [liveTenants, setLiveTenants] = useState<Array<{ tenant_id: number; name: string; your_role: string; status: string }>>([]);
+  const [tenants, setTenants] = useState<Array<{ id: number; name: string; slug: string; status: string; created_at?: string }>>([]);
+  const [assignments, setAssignments] = useState<Array<{ id: number; subject: string; tier: string; scope_type: string; is_active: boolean; granted_by: string }>>([]);
+  const [tenantName, setTenantName] = useState("");
+  const [tenantSlug, setTenantSlug] = useState("");
+  const [tenantMsg, setTenantMsg] = useState("");
+  const [memberForm, setMemberForm] = useState({ tenantId: "", subject: "", role: "tenant_admin" });
+  const [memberMsg, setMemberMsg] = useState("");
+  const [grantForm, setGrantForm] = useState({ subject: "", tier: "standard_admin" });
+  const [grantMsg, setGrantMsg] = useState("");
+
+  const apiError = async (response: Response, fallback: string) => {
+    const body = await response.json().catch(() => null);
+    return typeof body?.detail === "string" ? body.detail : fallback;
+  };
+
+  const refreshTenants = async () => {
+    const response = await fetch("/api/access-control/tenants").catch(() => null);
+    if (response?.ok) setTenants(await response.json());
+  };
+
+  const refreshAssignments = async () => {
+    const response = await fetch("/api/access-control/role-assignments").catch(() => null);
+    if (response?.ok) setAssignments(await response.json());
+  };
 
   useEffect(() => {
     fetch("/api/access-control/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => { if (data?.subject) setMe(data); })
       .catch(() => undefined);
-    fetch("/api/partner/me/tenants")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => { if (Array.isArray(data) && data.length) setLiveTenants(data); })
-      .catch(() => undefined);
+    refreshTenants().catch(() => undefined);
+    refreshAssignments().catch(() => undefined);
   }, []);
 
-  const tenantRows = liveTenants.length
-    ? liveTenants.map((t) => ({ name: t.name, members: 0, role: t.your_role, status: t.status === "active" ? "Active" : t.status }))
-    : partnerTenants;
+  const canManageTenants = !!me && me.permissions.includes("tenant.manage");
+  const canGrant = !!me && me.permissions.includes("access.grant");
+
+  const handleCreateTenant = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setTenantMsg("");
+    const response = await fetch("/api/access-control/tenants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: tenantName.trim(), slug: tenantSlug.trim() || null }),
+    }).catch(() => null);
+    if (!response) { setTenantMsg("Could not reach the API."); return; }
+    if (!response.ok) { setTenantMsg(await apiError(response, "Could not create tenant.")); return; }
+    setTenantMsg("Tenant created.");
+    setTenantName(""); setTenantSlug("");
+    await refreshTenants();
+  };
+
+  const handleAddMember = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setMemberMsg("");
+    if (!memberForm.tenantId) { setMemberMsg("Select a tenant first."); return; }
+    const response = await fetch(`/api/access-control/tenants/${memberForm.tenantId}/members`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subject: memberForm.subject.trim(), partner_role: memberForm.role }),
+    }).catch(() => null);
+    if (!response) { setMemberMsg("Could not reach the API."); return; }
+    if (!response.ok) { setMemberMsg(await apiError(response, "Could not add member.")); return; }
+    setMemberMsg(`Member ${memberForm.subject.trim()} added as ${memberForm.role.replace(/_/g, " ")}. They can now sign in via the Partner workspace.`);
+    setMemberForm({ tenantId: memberForm.tenantId, subject: "", role: "tenant_admin" });
+  };
+
+  const handleGrantRole = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setGrantMsg("");
+    const response = await fetch("/api/access-control/role-assignments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subject: grantForm.subject.trim(), tier: grantForm.tier }),
+    }).catch(() => null);
+    if (!response) { setGrantMsg("Could not reach the API."); return; }
+    if (!response.ok) { setGrantMsg(await apiError(response, "Could not grant role.")); return; }
+    setGrantMsg(`Granted ${grantForm.tier} to ${grantForm.subject.trim()}. It applies at their next sign-in.`);
+    setGrantForm({ subject: "", tier: "standard_admin" });
+    await refreshAssignments();
+  };
+
+  const handleRevokeRole = async (assignmentId: number) => {
+    setGrantMsg("");
+    const response = await fetch(`/api/access-control/role-assignments/${assignmentId}`, { method: "DELETE" }).catch(() => null);
+    if (!response?.ok) { setGrantMsg(response ? await apiError(response, "Could not revoke role.") : "Could not reach the API."); return; }
+    setGrantMsg("Role assignment revoked.");
+    await refreshAssignments();
+  };
+
+  const tenantRows = tenants.length
+    ? tenants.map((t) => ({ name: t.name, members: "—" as string | number, role: "—", status: t.status === "active" ? "Active" : t.status }))
+    : isDemo ? partnerTenants : [];
 
   return (
     <div className="space-y-6 pb-8">
@@ -152,6 +233,7 @@ export function AccessControl() {
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="internal">Internal access</TabsTrigger>
           <TabsTrigger value="partners">Partner console</TabsTrigger>
+          <TabsTrigger value="tenants">Tenant admin</TabsTrigger>
         </TabsList>
 
         <TabsContent value="internal" className="space-y-5">
@@ -211,6 +293,74 @@ export function AccessControl() {
               </CardContent>
             </Card>
           </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Role assignments</CardTitle>
+              <p className="text-sm text-muted-foreground">Server-side tier grants by account email. A grant applies at the user&apos;s next sign-in and overrides their profile role; grants and revocations are audited.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {canGrant ? (
+                <form onSubmit={handleGrantRole} className="flex flex-wrap items-end gap-2">
+                  <div className="grid gap-1">
+                    <label className="text-xs font-medium" htmlFor="grant-subject">Account email</label>
+                    <Input id="grant-subject" type="email" value={grantForm.subject} onChange={(e) => setGrantForm({ ...grantForm, subject: e.target.value })} placeholder="user@company.com" required className="w-56" />
+                  </div>
+                  <div className="grid gap-1">
+                    <label className="text-xs font-medium">Tier</label>
+                    <Select value={grantForm.tier} onValueChange={(v) => setGrantForm({ ...grantForm, tier: v })}>
+                      <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="global_admin">Global Admin</SelectItem>
+                        <SelectItem value="super_admin">Super Admin</SelectItem>
+                        <SelectItem value="system_admin">System Admin</SelectItem>
+                        <SelectItem value="standard_admin">Standard Admin</SelectItem>
+                        <SelectItem value="standard_user">Standard User</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button type="submit">Grant role</Button>
+                </form>
+              ) : (
+                <p className="text-sm text-muted-foreground">Your account does not hold the access.grant permission, so grants are read-only here.</p>
+              )}
+              {grantMsg && <p className="text-sm text-muted-foreground" role="status">{grantMsg}</p>}
+              {assignments.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b text-muted-foreground">
+                        <th className="pb-2 pr-3 font-medium">Subject</th>
+                        <th className="pb-2 pr-3 font-medium">Tier</th>
+                        <th className="pb-2 pr-3 font-medium">Scope</th>
+                        <th className="pb-2 pr-3 font-medium">Granted by</th>
+                        <th className="pb-2 font-medium">State</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {assignments.map((assignment) => (
+                        <tr key={assignment.id} className="border-b last:border-0">
+                          <td className="py-3 pr-3 font-medium">{assignment.subject}</td>
+                          <td className="py-3 pr-3">{assignment.tier}</td>
+                          <td className="py-3 pr-3">{assignment.scope_type}</td>
+                          <td className="py-3 pr-3">{assignment.granted_by}</td>
+                          <td className="py-3">
+                            {assignment.is_active && canGrant ? (
+                              <Button variant="outline" size="sm" onClick={() => handleRevokeRole(assignment.id)}>Revoke</Button>
+                            ) : (
+                              <Badge variant={assignment.is_active ? "secondary" : "outline"}>{assignment.is_active ? "Active" : "Revoked"}</Badge>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No explicit role assignments yet — sign-in tiers currently come from user profile roles.</p>
+              )}
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>
@@ -276,7 +426,7 @@ export function AccessControl() {
                 <div className="flex items-center gap-2">
                   <Building2 className="h-5 w-5 text-primary" />
                   <CardTitle className="text-lg">Partner tenants</CardTitle>
-                  <Badge variant="outline" className="ml-auto">{liveTenants.length ? "Live memberships" : "Sample data"}</Badge>
+                  <Badge variant="outline" className="ml-auto">{tenants.length ? "Live tenants" : isDemo ? "Sample data" : "No tenants yet"}</Badge>
                 </div>
                 <p className="text-sm text-muted-foreground">Illustrative tenant directory; each row represents a strictly isolated workspace.</p>
               </CardHeader>
@@ -300,6 +450,9 @@ export function AccessControl() {
                           <td className="py-4"><Badge variant={tenant.status === "Active" ? "secondary" : "outline"}>{tenant.status}</Badge></td>
                         </tr>
                       ))}
+                      {!tenantRows.length && (
+                        <tr><td colSpan={4} className="py-4 text-muted-foreground">No partner tenants yet. Create one in the Tenant admin tab.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -350,6 +503,115 @@ export function AccessControl() {
                 <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0" />
                 <p className="text-sm"><strong>Isolation rule:</strong> partner roles cannot access internal users, global policies, credentials, or another tenant's records. Secret values are never displayed.</p>
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="tenants" className="space-y-5">
+          <div className="grid gap-5 xl:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Create partner tenant</CardTitle>
+                <p className="text-sm text-muted-foreground">A tenant is an isolated partner workspace. Creating one does not grant anyone access — add members next.</p>
+              </CardHeader>
+              <CardContent>
+                {canManageTenants ? (
+                  <form onSubmit={handleCreateTenant} className="space-y-3">
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium" htmlFor="tenant-name">Tenant name</label>
+                      <Input id="tenant-name" value={tenantName} onChange={(e) => setTenantName(e.target.value)} placeholder="Northstar Analytics" required />
+                    </div>
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium" htmlFor="tenant-slug">Slug (optional)</label>
+                      <Input id="tenant-slug" value={tenantSlug} onChange={(e) => setTenantSlug(e.target.value)} placeholder="northstar" />
+                    </div>
+                    <Button type="submit">Create tenant</Button>
+                    {tenantMsg && <p className="text-sm text-muted-foreground" role="status">{tenantMsg}</p>}
+                  </form>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Your account does not hold the tenant.manage permission.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Add tenant member</CardTitle>
+                <p className="text-sm text-muted-foreground">The subject must match the partner user&apos;s sign-in email exactly. Members can immediately sign in via the Partner workspace.</p>
+              </CardHeader>
+              <CardContent>
+                {canManageTenants ? (
+                  <form onSubmit={handleAddMember} className="space-y-3">
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium">Tenant</label>
+                      <Select value={memberForm.tenantId || undefined} onValueChange={(v) => setMemberForm({ ...memberForm, tenantId: v })}>
+                        <SelectTrigger><SelectValue placeholder="Select tenant" /></SelectTrigger>
+                        <SelectContent>
+                          {tenants.map((tenant) => (
+                            <SelectItem key={tenant.id} value={String(tenant.id)}>{tenant.name} ({tenant.slug})</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium" htmlFor="member-subject">Member email</label>
+                      <Input id="member-subject" type="email" value={memberForm.subject} onChange={(e) => setMemberForm({ ...memberForm, subject: e.target.value })} placeholder="partner@vendor.com" required />
+                    </div>
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium">Partner role</label>
+                      <Select value={memberForm.role} onValueChange={(v) => setMemberForm({ ...memberForm, role: v })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="tenant_owner">Tenant Owner</SelectItem>
+                          <SelectItem value="tenant_admin">Tenant Admin</SelectItem>
+                          <SelectItem value="tenant_operator">Tenant Operator</SelectItem>
+                          <SelectItem value="tenant_analyst">Tenant Analyst</SelectItem>
+                          <SelectItem value="tenant_viewer">Tenant Viewer</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button type="submit">Add member</Button>
+                    {memberMsg && <p className="text-sm text-muted-foreground" role="status">{memberMsg}</p>}
+                  </form>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Your account does not hold the tenant.manage permission.</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Partner tenants</CardTitle>
+              <p className="text-sm text-muted-foreground">Live tenant directory managed through the internal access-control API.</p>
+            </CardHeader>
+            <CardContent>
+              {tenants.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b text-muted-foreground">
+                        <th className="pb-2 pr-3 font-medium">Tenant</th>
+                        <th className="pb-2 pr-3 font-medium">Slug</th>
+                        <th className="pb-2 pr-3 font-medium">Status</th>
+                        <th className="pb-2 font-medium">Created</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tenants.map((tenant) => (
+                        <tr key={tenant.id} className="border-b last:border-0">
+                          <td className="py-3 pr-3 font-medium">{tenant.name}</td>
+                          <td className="py-3 pr-3">{tenant.slug}</td>
+                          <td className="py-3 pr-3"><Badge variant={tenant.status === "active" ? "secondary" : "outline"}>{tenant.status}</Badge></td>
+                          <td className="py-3">{tenant.created_at ? new Date(tenant.created_at).toLocaleDateString() : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No partner tenants yet. Create the first tenant above — existing seeded tenants appear here after sign-in as an administrator.</p>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

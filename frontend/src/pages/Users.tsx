@@ -18,6 +18,17 @@ import {
 
 const API = "";
 
+// Internal login tiers assigned at sign-in when no explicit role grant
+// (Access & Roles) exists. Legacy free-text values are kept selectable.
+const ROLE_OPTIONS = [
+  { value: "global_admin", label: "Global Admin (Tier 1)" },
+  { value: "super_admin", label: "Super Admin (Tier 2)" },
+  { value: "system_admin", label: "System Admin (Tier 3)" },
+  { value: "standard_admin", label: "Standard Admin (delegated)" },
+  { value: "standard_user", label: "Standard User (base)" },
+  { value: "partner", label: "Partner account (partner sign-in only)" },
+];
+
 interface User {
   id: number;
   email: string;
@@ -25,6 +36,7 @@ interface User {
   department: string | null;
   role: string | null;
   is_active: boolean;
+  has_password?: boolean;
   created_at: string;
 }
 
@@ -53,7 +65,7 @@ export function Users() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [showDialog, setShowDialog] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
-  const [form, setForm] = useState({ email: "", name: "", department: "", role: "" });
+  const [form, setForm] = useState({ email: "", name: "", department: "", role: "", password: "" });
   const [assignForm, setAssignForm] = useState({ userId: "", subscriptionId: "" });
   const [userError, setUserError] = useState("");
   const [assignmentError, setAssignmentError] = useState("");
@@ -107,6 +119,7 @@ export function Users() {
           name: form.name.trim(),
           department: form.department.trim() || null,
           role: form.role.trim() || null,
+          password: form.password?.trim() ? form.password : undefined,
         }),
       });
       if (!response.ok) throw new Error(await getErrorMessage(response, "Unable to save user."));
@@ -115,7 +128,7 @@ export function Users() {
       if (!usersResponse.ok) throw new Error("User was saved, but the list could not be refreshed.");
       setUsers(await usersResponse.json());
       setShowDialog(false);
-      setForm({ email: "", name: "", department: "", role: "" });
+      setForm({ email: "", name: "", department: "", role: "", password: "" });
       setEditing(null);
     } catch (error) {
       setUserError(error instanceof Error ? error.message : "Unable to save user.");
@@ -173,7 +186,7 @@ export function Users() {
         </div>
         <Dialog open={showDialog} onOpenChange={setShowDialog}>
           <DialogTrigger asChild>
-            <Button onClick={() => { setEditing(null); setUserError(""); setForm({ email: "", name: "", department: "", role: "" }); setShowDialog(true); }}>
+            <Button onClick={() => { setEditing(null); setUserError(""); setForm({ email: "", name: "", department: "", role: "", password: "" }); setShowDialog(true); }}>
               <Plus className="mr-2 h-4 w-4" />
               Add User
             </Button>
@@ -200,14 +213,42 @@ export function Users() {
                     <Input value={form.department} onChange={e => setForm({...form, department: e.target.value})} placeholder="Engineering" />
                   </div>
                   <div className="grid gap-2">
-                    <label className="text-sm font-medium">Role</label>
-                    <Input value={form.role} onChange={e => setForm({...form, role: e.target.value})} placeholder="Developer" />
+                    <label className="text-sm font-medium">Role / login tier</label>
+                    <Select value={form.role || "none"} onValueChange={v => setForm({...form, role: v === "none" ? "" : v})}>
+                      <SelectTrigger><SelectValue placeholder="Select role" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No tier (standard user)</SelectItem>
+                        {form.role && !ROLE_OPTIONS.some(o => o.value === form.role) && (
+                          <SelectItem value={form.role}>{form.role} (legacy)</SelectItem>
+                        )}
+                        {ROLE_OPTIONS.map(option => (
+                          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
+                </div>
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Password</label>
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    value={form.password || ""}
+                    onChange={e => setForm({...form, password: e.target.value})}
+                    placeholder={editing ? "Leave blank to keep current password" : "Set a login password (min. 8 characters)"}
+                    required={!editing}
+                    minLength={8}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {editing
+                      ? "Only set a new password to rotate this user's sign-in password."
+                      : "This password lets the user sign in with their email. It is stored only as a hash."}
+                  </p>
                 </div>
               </div>
               {userError && <p className="text-sm text-destructive" role="alert">{userError}</p>}
               <DialogFooter>
-                <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ email: "", name: "", department: "", role: "" }); }}>Cancel</Button>
+                <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ email: "", name: "", department: "", role: "", password: "" }); }}>Cancel</Button>
                 <Button type="submit" disabled={savingUser}>{savingUser ? "Saving..." : editing ? "Save" : "Add"}</Button>
               </DialogFooter>
             </form>
@@ -229,6 +270,7 @@ export function Users() {
                     <TableHead>Email</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Password login</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Assignments</TableHead>
                     <TableHead>Actions</TableHead>
@@ -243,6 +285,7 @@ export function Users() {
                         <TableCell>{user.email}</TableCell>
                         <TableCell>{user.department || "—"}</TableCell>
                         <TableCell>{user.role || "—"}</TableCell>
+                        <TableCell><Badge variant={user.has_password ? "default" : "secondary"}>{user.has_password ? "Set" : "Not set"}</Badge></TableCell>
                         <TableCell><Badge variant={getStatusBadge(user.is_active)}>{user.is_active ? "Active" : "Inactive"}</Badge></TableCell>
                         <TableCell>{userAssignments.length}</TableCell>
                         <TableCell>
@@ -264,7 +307,7 @@ export function Users() {
               <div className="text-center py-8">
                 <UsersIcon className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
                 <p className="text-muted-foreground mb-4">No users configured</p>
-                <Button onClick={() => { setEditing(null); setUserError(""); setForm({ email: "", name: "", department: "", role: "" }); setShowDialog(true); }}>
+                <Button onClick={() => { setEditing(null); setUserError(""); setForm({ email: "", name: "", department: "", role: "", password: "" }); setShowDialog(true); }}>
                   <UserPlus className="mr-2 h-4 w-4" />
                   Add Your First User
                 </Button>

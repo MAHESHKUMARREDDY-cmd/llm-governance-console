@@ -31,9 +31,11 @@ before RBAC existed.
 """
 
 import base64
+import hashlib
 import hmac
 import json
 import os
+import secrets
 import time
 from typing import TypedDict
 
@@ -364,12 +366,127 @@ def verify_oidc_token(token: str) -> tuple[dict, str]:
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OIDC audience mismatch")
 
 
+# --- Local username/password login tokens ---------------------------------
+# Realistic local sign-in without an external IdP: POST /api/auth/login
+# verifies a PBKDF2-hashed user password and issues an HMAC-signed bearer
+# token carrying the resolved tier/audience. Verification recomputes
+# permissions from the tier, so token contents never grant more than the
+# current catalog. Production should prefer OIDC (above) and set a strong
+# AUTH_TOKEN_SECRET from a secret manager.
+
+LOGIN_PATH = "/api/auth/login"
+HEALTH_PATH = "/api/health"
+
+AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET", "")
+AUTH_TOKEN_TTL_SECONDS = int(os.getenv("AUTH_TOKEN_TTL_SECONDS", "28800") or "28800")
+
+_PBKDF2_ITERATIONS = 390_000
+
+
+def _token_secret() -> str:
+    return AUTH_TOKEN_SECRET or os.getenv("LLM_SECRET_KEY", "") or "local-development-token-secret"
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _PBKDF2_ITERATIONS)
+    return (
+        f"pbkdf2_sha256${_PBKDF2_ITERATIONS}$"
+        f"{base64.b64encode(salt).decode()}${base64.b64encode(digest).decode()}"
+    )
+
+
+def verify_password(password: str, stored: str | None) -> bool:
+    if not password or not stored:
+        return False
+    try:
+        scheme, iterations, salt_b64, digest_b64 = stored.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        expected = base64.b64decode(digest_b64)
+        candidate = hashlib.pbkdf2_hmac(
+            "sha256", password.encode(), base64.b64decode(salt_b64), int(iterations)
+        )
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(candidate, expected)
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _b64url_decode(data: str) -> bytes:
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def issue_login_token(user: AuthenticatedUser) -> str:
+    now = int(time.time())
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {
+        "sub": user["subject"],
+        "email": user.get("email"),
+        "role": user["role"],
+        "tier": user.get("tier"),
+        "aud": user["audience"],
+        "iat": now,
+        "exp": now + AUTH_TOKEN_TTL_SECONDS,
+    }
+    signing_input = (
+        f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode())}."
+        f"{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode())}"
+    )
+    signature = hmac.new(_token_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
+    return f"{signing_input}.{_b64url_encode(signature)}"
+
+
+def verify_login_token(token: str) -> AuthenticatedUser | None:
+    try:
+        header_b64, payload_b64, signature_b64 = token.split(".")
+        header = json.loads(_b64url_decode(header_b64))
+        if header.get("alg") != "HS256":
+            return None
+        signing_input = f"{header_b64}.{payload_b64}"
+        expected = hmac.new(_token_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(expected, _b64url_decode(signature_b64)):
+            return None
+        payload = json.loads(_b64url_decode(payload_b64))
+        if int(payload.get("exp", 0)) < int(time.time()) - 30:
+            return None
+        audience = payload.get("aud")
+        tier = payload.get("tier")
+        if audience == "partner":
+            permissions = list(PARTNER_PERMISSIONS)
+            tier = None
+        elif audience == "internal" and tier in ROLE_PERMISSIONS:
+            permissions = ROLE_PERMISSIONS[tier]
+        else:
+            return None
+        return _identity(
+            str(payload["sub"]), str(payload.get("role") or tier or "partner"),
+            tier, audience, permissions, email=payload.get("email"),
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _is_public_path(request: Request | None) -> bool:
+    return request is not None and request.url.path.rstrip("/") in (LOGIN_PATH, HEALTH_PATH)
+
+
 def current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    request: Request = None,  # type: ignore[assignment]
 ) -> AuthenticatedUser:
     if not AUTH_ENABLED:
         return _identity("local-development", "admin", "global_admin", "internal",
                          ROLE_PERMISSIONS["global_admin"])
+    if _is_public_path(request):
+        # Public paths: the login endpoint authenticates against user
+        # passwords in its handler, and /api/health returns only a static
+        # payload for liveness probes. This identity grants nothing and is
+        # never used for access.
+        return _identity("anonymous", "anonymous", None, "internal", [])
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bearer authentication required")
 
@@ -389,6 +506,9 @@ def current_user(
         # Partner permissions are resolved per-tenant-membership in handlers;
         # the token alone only establishes the partner audience.
         return _identity("partner-token", "partner", None, "partner", list(PARTNER_PERMISSIONS))
+    login_user = verify_login_token(token)
+    if login_user is not None:
+        return login_user
     if token.count(".") == 2 and _oidc_configured():
         claims, audience = verify_oidc_token(token)
         return identity_from_oidc_claims(claims, audience)
@@ -405,6 +525,8 @@ def enforce_audience(request: Request, user: AuthenticatedUser = Depends(current
     app registration, and deployment (see docs/access-control-rbac.md).
     """
     if not AUTH_ENABLED:
+        return user
+    if _is_public_path(request):
         return user
     is_partner_path = request.url.path.startswith("/api/partner/")
     if is_partner_path and user.get("audience") != "partner":
