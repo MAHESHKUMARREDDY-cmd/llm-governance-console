@@ -44,7 +44,7 @@ export function DashboardLayout() {
             </li>
           ))}
         </ul>
-        {import.meta.env.VITE_DEMO_MODE !== "true" && (
+        {import.meta.env.VITE_AUTH_ENABLED !== "false" && (
           <div className="border-t p-4">
             <p className="truncate text-xs text-muted-foreground" title={window.localStorage.getItem("auth_email") || undefined}>
               {window.localStorage.getItem("auth_email") || "Signed in"}
