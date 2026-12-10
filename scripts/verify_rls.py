@@ -139,26 +139,34 @@ def main():
         run_psql(REPO / "deploy/postgres/rls.sql", "governance")
         print("rls.sql applied")
 
-        # Confirm RLS actually enabled/forced on the four tables.
-        with admin.cursor() as cur:
+        # Confirm RLS actually enabled/forced on the four tables. Use a
+        # connection to the governance database itself: the admin connection
+        # above is attached to the maintenance database.
+        admin_gov = psycopg2.connect(**conn_kwargs(admin_uri, dbname="governance"))
+        with admin_gov.cursor() as cur:
             cur.execute(
                 "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
                 "WHERE relname IN ('partner_tenants','tenant_memberships',"
                 "'access_audit_events','role_assignments') ORDER BY relname"
             )
             rows = cur.fetchall()
+        admin_gov.close()
         check("RLS enabled+forced on tenant tables",
               len(rows) == 4 and all(r[1] and r[2] for r in rows), str(rows))
 
         # Seed via the app's own models with an explicit internal bypass.
         from sqlalchemy.orm import Session
 
-        with Session(engine) as session:
+        # expire_on_commit=False + capture ids before commit: the bypass is
+        # set_config(..., true) (transaction-local), so after COMMIT the
+        # context is gone and any attribute refresh would be RLS-filtered.
+        with Session(engine, expire_on_commit=False) as session:
             _rls_context(session, bypass=True)
             tenant_a = PartnerTenant(name="RLS Tenant A", slug="rls-a", status="active", created_by="verify")
             tenant_b = PartnerTenant(name="RLS Tenant B", slug="rls-b", status="active", created_by="verify")
             session.add_all([tenant_a, tenant_b])
             session.flush()
+            tenant_a_id, tenant_b_id = tenant_a.id, tenant_b.id
             session.add_all([
                 TenantMembership(tenant_id=tenant_a.id, subject="partner-token",
                                  partner_role=PartnerRole.TENANT_OWNER, is_active=True),
@@ -172,7 +180,6 @@ def main():
                                scope_type="global", granted_by="verify"),
             ])
             session.commit()
-            tenant_a_id, tenant_b_id = tenant_a.id, tenant_b.id
         print(f"seeded tenant A={tenant_a_id} B={tenant_b_id}")
 
         govapp_uri = f"postgresql://govapp:{APP_PASSWORD}@{host}:{port}/governance"
