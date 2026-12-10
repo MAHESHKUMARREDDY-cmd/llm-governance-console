@@ -139,14 +139,19 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
           </CardContent>
         </Card>
 
-        {import.meta.env.DEV && (
+        {(import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === "true") && (
           <Card>
             <CardContent className="space-y-1 p-4 text-xs text-muted-foreground">
-              <p className="font-medium text-foreground">Local seeded accounts (dev server only)</p>
+              <p className="font-medium text-foreground">
+                {import.meta.env.DEV ? "Local seeded accounts (dev server only)" : "Demo sign-in details (public demo build)"}
+              </p>
               <p>Internal admin: <code>admin@llm.local</code> / <code>Admin@123</code></p>
               <p>IT support: <code>helpdesk@llm.local</code> / <code>Support@123</code></p>
               <p>Partner owner: <code>partner@northstar.local</code> / <code>Partner@123</code></p>
               <p>Partner admin: <code>partner@atlas.local</code> / <code>Partner@123</code></p>
+              {import.meta.env.VITE_DEMO_MODE === "true" && (
+                <p>Demo build: the Partner workspace uses the partner accounts above; any email/password is accepted by the demo sign-in.</p>
+              )}
             </CardContent>
           </Card>
         )}
