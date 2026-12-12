@@ -11,3 +11,6 @@ coverage/
 *.sqlite*
 .kilo/
 .dev-logs/
+
+# Local Netlify folder
+.netlify
