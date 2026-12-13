@@ -1,19 +1,15 @@
-# Default profile: combined local app (SQLite) — unchanged behavior.
+# Default profile: combined local app (SQLite) — single container serving
+# both the FastAPI backend (:8000) and the embedded React frontend SPA.
 #   docker compose up -d
-# Postgres + RLS (backends must connect as the non-superuser govapp role —
-# superusers bypass RLS unconditionally; rls-init creates govapp via
-# deploy/postgres/01-app-role.sql and applies deploy/postgres/rls.sql once
-# backend-created tables exist):
+#
+# Postgres + RLS (backends must connect as the non-superuser govapp role):
 #   DATABASE_URL=postgresql+psycopg2://govapp:govapp@postgres:5432/governance \
 #     docker compose --profile postgres up -d
-# Separate partner deployment (partner-only backend + partner-only frontend
-# on their own ports/origin; run together with the postgres profile for
-# shared tenant storage with RLS, or standalone against the same
-# DATABASE_URL):
-#   docker compose --profile postgres --profile partner up -d
 services:
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
       - "8000:8000"
     environment:
@@ -22,44 +18,13 @@ services:
       # to prune /api/partner/* from this process.
       APP_SURFACE: ${APP_SURFACE:-}
       DATABASE_URL: ${DATABASE_URL:-sqlite:///./llm_governance.db}
+      # Bootstrap the local admin user so sign-in works after a fresh DB:
+      # admin@llm.local / Admin@123
+      BOOTSTRAP_ADMIN_PASSWORD: Admin@123
+      # Local-dev-only token secret (change in production).
+      AUTH_TOKEN_SECRET: dev-secret-key-for-local-development-only
     volumes:
       - backend-data:/app
-
-  frontend:
-    build: ./frontend
-    ports:
-      - "5173:80"
-    depends_on:
-      - backend
-
-  # --- Separate partner deployment (profile: partner) -------------------
-  # backend/Dockerfile.partner runs app.partner_app:app, which prunes the
-  # router to /api/partner/* + /api/health. Configure only partner-audience
-  # credentials here (PARTNER_AUTH_TOKEN and/or OIDC_PARTNER_AUDIENCE);
-  # do not configure internal tokens in this service.
-  partner-backend:
-    profiles: ["partner"]
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.partner
-    ports:
-      - "8001:8000"
-    environment:
-      OLLAMA_URL: http://host.docker.internal:11434
-      APP_SURFACE: partner
-      DATABASE_URL: ${DATABASE_URL:-sqlite:///./llm_governance.db}
-    volumes:
-      - backend-data:/app
-
-  partner-frontend:
-    profiles: ["partner"]
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile.partner
-    ports:
-      - "5175:80"
-    depends_on:
-      - partner-backend
 
   # --- PostgreSQL with tenant RLS (profile: postgres) -------------------
   postgres:

@@ -14,6 +14,11 @@ import {
   Users as UsersIcon,
   UserPlus,
   UserCheck,
+  KeyRound,
+  ShieldCheck,
+  Check,
+  X,
+  Clock,
 } from "lucide-react";
 
 const API = "";
@@ -37,6 +42,7 @@ interface User {
   role: string | null;
   is_active: boolean;
   has_password?: boolean;
+  must_change_password?: boolean;
   created_at: string;
 }
 
@@ -52,6 +58,17 @@ interface Assignment {
   subscription_id: number;
   assigned_at: string;
   is_active: boolean;
+}
+
+interface PasswordChangeRequest {
+  id: number;
+  user_id: number;
+  requested_by: string;
+  reason: string | null;
+  status: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  requested_at: string;
 }
 
 async function getErrorMessage(response: Response, fallback: string) {
@@ -71,10 +88,13 @@ export function Users() {
   const [assignmentError, setAssignmentError] = useState("");
   const [savingUser, setSavingUser] = useState(false);
   const [savingAssignment, setSavingAssignment] = useState(false);
+  const [passwordRequests, setPasswordRequests] = useState<PasswordChangeRequest[]>([]);
+  const [savingRequest, setSavingRequest] = useState(false);
 
   useEffect(() => {
     fetch(`/api/users`).then(r => r.json()).then(setUsers);
     fetch(`/api/subscriptions`).then(r => r.json()).then(setSubscriptions);
+    fetch(`/api/users/password-change-requests?status=pending`).then(r => r.ok ? r.json().then(setPasswordRequests) : setPasswordRequests([]));
   }, []);
 
   const fetchAssignments = async () => {
@@ -175,6 +195,47 @@ export function Users() {
     setUsers(await res.json());
   };
 
+  const handleResetPassword = async (id: number, email: string) => {
+    const newPassword = prompt(`Enter a new temporary password for ${email} (min. 12 characters):`);
+    if (!newPassword) return;
+    if (newPassword.length < 12) {
+      setUserError("Password must be at least 12 characters.");
+      return;
+    }
+    try {
+      const response = await fetch(`/api/users/${id}/reset-password`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword }),
+      });
+      if (!response.ok) throw new Error(await getErrorMessage(response, "Unable to reset password."));
+      setUserError("");
+      const usersResponse = await fetch(`/api/users`);
+      if (!usersResponse.ok) throw new Error("Password reset, but the list could not be refreshed.");
+      setUsers(await usersResponse.json());
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : "Unable to reset password.");
+    }
+  };
+
+  const handleApproveRejectRequest = async (requestId: number, action: "approve" | "reject") => {
+    if (!confirm(`Are you sure you want to ${action} this password change request?`)) return;
+    setSavingRequest(true);
+    try {
+      const response = await fetch(`/api/users/password-change-requests/${requestId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!response.ok) throw new Error(await getErrorMessage(response, `Unable to ${action} request.`));
+      setPasswordRequests(prev => prev.filter(r => r.id !== requestId));
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : `Unable to ${action} request.`);
+    } finally {
+      setSavingRequest(false);
+    }
+  };
+
   const getStatusBadge = (active: boolean) => active ? "default" : "secondary";
 
   return (
@@ -271,6 +332,7 @@ export function Users() {
                     <TableHead>Department</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Password login</TableHead>
+                    <TableHead>Force reset</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Assignments</TableHead>
                     <TableHead>Actions</TableHead>
@@ -286,12 +348,16 @@ export function Users() {
                         <TableCell>{user.department || "—"}</TableCell>
                         <TableCell>{user.role || "—"}</TableCell>
                         <TableCell><Badge variant={user.has_password ? "default" : "secondary"}>{user.has_password ? "Set" : "Not set"}</Badge></TableCell>
+                        <TableCell><Badge variant={user.must_change_password ? "destructive" : "secondary"}>{user.must_change_password ? "Yes" : "No"}</Badge></TableCell>
                         <TableCell><Badge variant={getStatusBadge(user.is_active)}>{user.is_active ? "Active" : "Inactive"}</Badge></TableCell>
                         <TableCell>{userAssignments.length}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <Button variant="ghost" size="icon" onClick={() => { setEditing(user); setUserError(""); setForm(user); setShowDialog(true); }} title="Edit">
                               <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="icon" onClick={() => handleResetPassword(user.id, user.email)} title="Reset password" className="text-orange-600 hover:text-orange-700">
+                              <KeyRound className="h-4 w-4" />
                             </Button>
                             <Button variant="ghost" size="icon" onClick={() => handleDelete(user.id)} title="Delete" className="text-red-600 hover:text-red-700">
                               <Trash2 className="h-4 w-4" />
@@ -387,6 +453,65 @@ export function Users() {
                 <p className="text-muted-foreground text-center py-4">No assignments yet</p>
               )}
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle>Password Change Requests</CardTitle>
+            <Badge variant={passwordRequests.length > 0 ? "destructive" : "secondary"}>
+              {passwordRequests.length} pending
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            {passwordRequests.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>User</TableHead>
+                    <TableHead>Reason</TableHead>
+                    <TableHead>Requested</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {passwordRequests.map(req => (
+                    <TableRow key={req.id}>
+                      <TableCell className="font-medium">{req.requested_by}</TableCell>
+                      <TableCell>{req.reason || "—"}</TableCell>
+                      <TableCell>{new Date(req.requested_at).toLocaleDateString()}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleApproveRejectRequest(req.id, "approve")}
+                            disabled={savingRequest}
+                            className="text-success-600 hover:text-success-700"
+                          >
+                            <Check className="h-4 w-4" /> Approve
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleApproveRejectRequest(req.id, "reject")}
+                            disabled={savingRequest}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <X className="h-4 w-4" /> Reject
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="text-muted-foreground text-center py-4">
+                <Clock className="h-8 w-8 mx-auto mb-2 text-muted-foreground/40" />
+                No pending password change requests.
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

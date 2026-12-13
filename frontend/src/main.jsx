@@ -78,6 +78,7 @@ function App() {
                   <Route path="/vm" element={<VMDashboard />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path="/feature-preview" element={<FeaturePreview />} />
+                  <Route path="/reset-password" element={<ResetPassword />} />
                 </Route>
               </>
             )}
@@ -104,6 +105,7 @@ const Reports = React.lazy(() => import("./pages/Reports").then(m => ({ default:
 const VMDashboard = React.lazy(() => import("./pages/VMDashboard").then(m => ({ default: m.VMDashboard })));
 const Settings = React.lazy(() => import("./pages/Settings").then(m => ({ default: m.Settings })));
 const FeaturePreview = React.lazy(() => import("./pages/FeaturePreview").then(m => ({ default: m.FeaturePreview })));
+const ResetPassword = React.lazy(() => import("./pages/ResetPassword").then(m => ({ default: m.ResetPassword })));
 
 createRoot(document.getElementById("root")).render(
   <React.Suspense fallback={<div className="flex items-center justify-center h-screen">Loading...</div>}>
