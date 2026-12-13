@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Building2, KeyRound, Shield } from "lucide-react";
+import { Building2, KeyRound, Shield, Mail, Clock, CheckCircle, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 type Workspace = "internal" | "partner";
+
+type OtpStage = "none" | "sending" | "verifying" | "verified";
 
 /**
  * Real sign-in against POST /api/auth/login.
@@ -15,6 +17,13 @@ type Workspace = "internal" | "partner";
  * a partner token to accounts with an active tenant membership (partner
  * accounts are likewise rejected from the internal workspace). On success
  * the signed token is stored and the app reloads into the matching shell.
+ *
+ * First-time login on managed domains (gmail.com, outlook.com, etc.):
+ *   1. Login returns otp_required=true with a pre-auth token (password not yet validated).
+ *   2. Frontend requests an OTP via POST /api/auth/otp-request.
+ *   3. User enters the OTP via POST /api/auth/otp-verify.
+ *   4. Frontend retries login with the password; is_first_login is now false,
+ *      so password validation proceeds and a full JWT is issued.
  */
 export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }: {
   defaultWorkspace?: Workspace;
@@ -23,15 +32,29 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
   const [workspace, setWorkspace] = useState<Workspace>(partnerOnly ? "partner" : defaultWorkspace);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [otpStage, setOtpStage] = useState<OtpStage>("none");
+  const [preAuthToken, setPreAuthToken] = useState<string | null>(null);
+  const [showRegister, setShowRegister] = useState(false);
+  const [regEmail, setRegEmail] = useState("");
+  const [regName, setRegName] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [regConfirmPassword, setRegConfirmPassword] = useState("");
+  const [regError, setRegError] = useState("");
+  const [regSuccess, setRegSuccess] = useState("");
+  const [regSubmitting, setRegSubmitting] = useState(false);
+
+  const isOtpFlow = otpStage !== "none" && otpStage !== "verified";
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
+    setSuccess("");
     setSubmitting(true);
     try {
-      // Never send a stale token with the credential check itself.
       window.localStorage.removeItem("auth_token");
       const response = await fetch("/api/auth/login", {
         method: "POST",
@@ -45,9 +68,116 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
       window.localStorage.setItem("auth_token", body.access_token);
       window.localStorage.setItem("auth_audience", body.audience);
       window.localStorage.setItem("auth_email", body.email);
+      if (body.otp_required) {
+        // First-time login on managed domain: OTP required before password validation.
+        setPreAuthToken(body.access_token || null);
+        setOtpStage("sending");
+        // Request the OTP to be sent to the user's email.
+        const otpResp = await fetch("/api/auth/otp-request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), purpose: "first_login" }),
+        });
+        const otpBody = await otpResp.json().catch(() => null);
+        if (!otpResp.ok) {
+          throw new Error(typeof otpBody?.detail === "string" ? otpBody.detail : "Failed to send OTP.");
+        }
+        setOtpStage("verifying");
+        setSuccess("A verification code has been sent to your email. Enter it below.");
+        return;
+      }
+      if (body.must_change_password) {
+        window.localStorage.setItem("auth_must_change_password", "true");
+        window.location.assign("/reset-password");
+        return;
+      }
       window.location.assign(workspace === "partner" ? "/partner" : "/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setRegError("");
+    setRegSuccess("");
+    setRegSubmitting(true);
+    try {
+      if (regPassword !== regConfirmPassword) {
+        throw new Error("Passwords do not match.");
+      }
+      if (regPassword.length < 12) {
+        throw new Error("Password must be at least 12 characters.");
+      }
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: regEmail.trim(), password: regPassword, name: regName.trim() }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Registration failed.");
+      }
+      setRegSuccess("Account created successfully. You can now sign in.");
+      setRegEmail("");
+      setRegName("");
+      setRegPassword("");
+      setRegConfirmPassword("");
+      setTimeout(() => {
+        setShowRegister(false);
+      }, 1500);
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : "Registration failed.");
+    } finally {
+      setRegSubmitting(false);
+    }
+  };
+
+  const handleOtpSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/otp-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), code: otpCode, purpose: "first_login" }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Invalid verification code.");
+      }
+      setOtpStage("verified");
+      setSuccess("Email verified. Please sign in with your password.");
+      setOtpCode("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resendOtp = async () => {
+    setError("");
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/otp-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), purpose: "first_login" }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Failed to resend OTP.");
+      }
+      setOtpStage("verifying");
+      setSuccess("A new verification code has been sent to your email.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resend OTP.");
+    } finally {
       setSubmitting(false);
     }
   };
@@ -64,7 +194,15 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
-              <KeyRound className="h-5 w-5 text-primary" /> Sign in
+              {otpStage === "verifying" || otpStage === "verified" ? (
+                <>
+                  <Mail className="h-5 w-5 text-primary" /> Verify Email
+                </>
+              ) : (
+                <>
+                  <KeyRound className="h-5 w-5 text-primary" /> Sign in
+                </>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -97,45 +235,213 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid gap-2">
-                <label htmlFor="login-email" className="text-sm font-medium">Email</label>
-                <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={workspace === "partner" ? "you@partner-company.com" : "you@company.com"}
-                  required
-                />
-              </div>
-              <div className="grid gap-2">
-                <label htmlFor="login-password" className="text-sm font-medium">Password</label>
-                <Input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-              {error && (
-                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
-                  {error}
-                </p>
-              )}
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? "Signing in..." : workspace === "partner" ? "Sign in to Partner Console" : "Sign in to Admin Console"}
-              </Button>
-            </form>
+            {!showRegister && otpStage === "none" && (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid gap-2">
+                  <label htmlFor="login-email" className="text-sm font-medium">Email</label>
+                  <Input
+                    id="login-email"
+                    type="email"
+                    autoComplete="username"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={workspace === "partner" ? "you@partner-company.com" : "you@company.com"}
+                    required
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <label htmlFor="login-password" className="text-sm font-medium">Password</label>
+                  <Input
+                    id="login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                {error && (
+                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? "Signing in..." : workspace === "partner" ? "Sign in to Partner Console" : "Sign in to Admin Console"}
+                </Button>
+              </form>
+            )}
 
-            <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-              {workspace === "partner"
-                ? "Partner sign-in only succeeds for accounts with an active tenant membership. Your tenant scope is re-checked on every request; internal governance data is never reachable with a partner session."
-                : "Internal sign-in resolves your server-side role tier and permissions. Partner accounts must use the Partner workspace."}
-            </p>
+            {!showRegister && otpStage === "verifying" && (
+              <form onSubmit={handleOtpSubmit} className="space-y-4">
+                <div className="grid gap-2">
+                  <label htmlFor="otp-code" className="text-sm font-medium">Verification code</label>
+                  <Input
+                    id="otp-code"
+                    type="text"
+                    autoComplete="one-time-code"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="123456"
+                    maxLength={6}
+                    required
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  A code was sent to <strong>{email}</strong>. Enter it to verify your email.
+                </p>
+                {error && (
+                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                    {error}
+                  </p>
+                )}
+                {success && (
+                  <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+                    {success}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={resendOtp} disabled={submitting}>
+                    {submitting ? "Sending..." : "Resend code"}
+                  </Button>
+                  <Button type="submit" className="w-full" disabled={submitting || otpCode.length !== 6}>
+                    {submitting ? "Verifying..." : "Verify code"}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {!showRegister && otpStage === "verified" && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 text-success">
+                  <CheckCircle className="h-5 w-5 text-success" />
+                  <span className="text-sm font-medium text-success">Email verified successfully.</span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Please sign in with your password to continue.
+                </p>
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="grid gap-2">
+                    <label htmlFor="login-password-verified" className="text-sm font-medium">Password</label>
+                    <Input
+                      id="login-password-verified"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  {error && (
+                    <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <Button type="submit" className="w-full" disabled={submitting || !password}>
+                    {submitting ? "Signing in..." : "Sign in"}
+                  </Button>
+                </form>
+              </div>
+            )}
+
+            {showRegister && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 text-primary">
+                  <UserPlus className="h-5 w-5 text-primary" />
+                  <span className="text-sm font-medium text-primary">Create Account</span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Create a new account. You can sign in immediately after registration.
+                </p>
+                <form onSubmit={handleRegisterSubmit} className="space-y-4">
+                  <div className="grid gap-2">
+                    <label htmlFor="reg-name" className="text-sm font-medium">Full name</label>
+                    <Input
+                      id="reg-name"
+                      type="text"
+                      autoComplete="name"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="John Doe"
+                      required
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <label htmlFor="reg-email" className="text-sm font-medium">Email</label>
+                    <Input
+                      id="reg-email"
+                      type="email"
+                      autoComplete="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="you@company.com"
+                      required
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <label htmlFor="reg-password" className="text-sm font-medium">Password</label>
+                    <Input
+                      id="reg-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="At least 12 characters"
+                      required
+                      minLength={12}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      At least 12 characters, uppercase, lowercase, digit, and special character.
+                    </p>
+                  </div>
+                  <div className="grid gap-2">
+                    <label htmlFor="reg-confirm-password" className="text-sm font-medium">Confirm password</label>
+                    <Input
+                      id="reg-confirm-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={regConfirmPassword}
+                      onChange={(e) => setRegConfirmPassword(e.target.value)}
+                      placeholder="Confirm your password"
+                      required
+                      minLength={12}
+                    />
+                  </div>
+                  {regError && (
+                    <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                      {regError}
+                    </p>
+                  )}
+                  {regSuccess && (
+                    <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+                      {regSuccess}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setShowRegister(false)} disabled={regSubmitting}>
+                      Back to sign in
+                    </Button>
+                    <Button type="submit" className="w-full" disabled={regSubmitting}>
+                      {regSubmitting ? "Creating account..." : "Create account"}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {!showRegister && otpStage === "none" && (
+              <p className="mt-4 text-sm">
+                Don't have an account?{" "}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => { setShowRegister(true); setError(""); }}
+                  className="text-primary underline hover:text-primary focus:outline-none"
+                >
+                  Create account
+                </Button>
+              </p>
+            )}
           </CardContent>
         </Card>
 

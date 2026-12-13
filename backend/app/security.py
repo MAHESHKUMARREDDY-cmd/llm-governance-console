@@ -35,7 +35,9 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
+import string
 import time
 from typing import TypedDict
 
@@ -375,6 +377,8 @@ def verify_oidc_token(token: str) -> tuple[dict, str]:
 # AUTH_TOKEN_SECRET from a secret manager.
 
 LOGIN_PATH = "/api/auth/login"
+REGISTER_PATH = "/api/auth/register"
+ENROLL_PATH = "/api/auth/enroll"
 HEALTH_PATH = "/api/health"
 
 AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET", "")
@@ -410,6 +414,56 @@ def verify_password(password: str, stored: str | None) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(candidate, expected)
+
+
+# ---------------------------------------------------------------------------
+# Password complexity policy
+# ---------------------------------------------------------------------------
+
+PASSWORD_MIN_LENGTH = int(os.getenv("PASSWORD_MIN_LENGTH", "12"))
+PASSWORD_REQUIRE_UPPER = os.getenv("PASSWORD_REQUIRE_UPPER", "true").lower() in {"1", "true", "yes", "on"}
+PASSWORD_REQUIRE_LOWER = os.getenv("PASSWORD_REQUIRE_LOWER", "true").lower() in {"1", "true", "yes", "on"}
+PASSWORD_REQUIRE_DIGIT = os.getenv("PASSWORD_REQUIRE_DIGIT", "true").lower() in {"1", "true", "yes", "on"}
+PASSWORD_REQUIRE_SPECIAL = os.getenv("PASSWORD_REQUIRE_SPECIAL", "true").lower() in {"1", "true", "yes", "on"}
+PASSWORD_HISTORY_COUNT = int(os.getenv("PASSWORD_HISTORY_COUNT", "3"))
+
+
+def validate_password_complexity(password: str) -> str | None:
+    """Return an error message if the password fails complexity policy, else None."""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return f"Password must be at least {PASSWORD_MIN_LENGTH} characters long."
+    if PASSWORD_REQUIRE_UPPER and not re.search(r"[A-Z]", password):
+        return "Password must contain at least one uppercase letter (A-Z)."
+    if PASSWORD_REQUIRE_LOWER and not re.search(r"[a-z]", password):
+        return "Password must contain at least one lowercase letter (a-z)."
+    if PASSWORD_REQUIRE_DIGIT and not re.search(r"[0-9]", password):
+        return "Password must contain at least one digit (0-9)."
+    if PASSWORD_REQUIRE_SPECIAL and not re.search(r"[^A-Za-z0-9]", password):
+        return "Password must contain at least one special character (e.g. !@#$%^&*)."
+    return None
+
+
+# Common weak passwords to reject.
+_COMMON_PASSWORDS = {
+    "password", "password123", "admin", "admin123", "letmein", "welcome",
+    "monkey", "dragon", "master", "qwerty123", "login", "access",
+    "changeme", "guest", "user", "root", "test123",
+}
+
+
+def validate_password_not_common(password: str) -> str | None:
+    """Return an error message if the password is a common weak password."""
+    if password.lower() in _COMMON_PASSWORDS:
+        return "This password is too common. Please choose a less guessable password."
+    return None
+
+
+def validate_password_full(password: str) -> str | None:
+    """Run all password policy checks. Returns error message or None."""
+    err = validate_password_complexity(password)
+    if err:
+        return err
+    return validate_password_not_common(password)
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -471,7 +525,17 @@ def verify_login_token(token: str) -> AuthenticatedUser | None:
 
 
 def _is_public_path(request: Request | None) -> bool:
-    return request is not None and request.url.path.rstrip("/") in (LOGIN_PATH, HEALTH_PATH)
+    if request is None:
+        return False
+    path = request.url.path.rstrip("/")
+    # All non-API paths (SPA routes, static assets) are public so the
+    # single-container deployment can serve the login page and UI without
+    # authentication. Only /api/* paths require authentication, with
+    # /api/auth/login, /api/auth/register, /api/auth/enroll and /api/health
+    # as explicit public exceptions.
+    if not path.startswith("/api/"):
+        return True
+    return path in (LOGIN_PATH, REGISTER_PATH, ENROLL_PATH, HEALTH_PATH)
 
 
 def current_user(
@@ -598,3 +662,70 @@ def require_admin(user: AuthenticatedUser = Depends(current_user)) -> Authentica
     if user["role"] != "admin" and user.get("tier") != "global_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator role required")
     return user
+
+
+# ---------------------------------------------------------------------------
+# OTP (One-Time Password) and pre-auth token helpers
+# ---------------------------------------------------------------------------
+
+MANAGED_LOGIN_DOMAINS = {
+    "gmail.com",
+    "outlook.com",
+    "outlook.co.uk",
+    "hotmail.com",
+}
+
+
+def is_managed_domain(email: str) -> bool:
+    """Return True if the email domain requires OTP verification on first login."""
+    domain = (email or "").strip().lower().rsplit("@", 1)[-1]
+    return domain in MANAGED_LOGIN_DOMAINS
+
+
+def generate_otp(length: int = 6) -> str:
+    """Generate a numeric OTP code of the given length."""
+    return "".join(secrets.choice(string.digits) for _ in range(length))
+
+
+def issue_pre_auth_token(email: str, audience: str) -> str:
+    """Issue a short-lived pre-auth token for the OTP verification flow.
+
+    The token is valid for 10 minutes and carries type=pre_auth so it can
+    never be used as a regular login token.
+    """
+    now = int(time.time())
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {
+        "sub": email,
+        "aud": audience,
+        "iat": now,
+        "exp": now + 600,  # 10 minutes
+        "type": "pre_auth",
+    }
+    signing_input = (
+        f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode())}."
+        f"{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode())}"
+    )
+    signature = hmac.new(_token_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
+    return f"{signing_input}.{_b64url_encode(signature)}"
+
+
+def verify_pre_auth_token(token: str) -> dict | None:
+    """Verify a pre-auth token and return {email, audience} or None."""
+    try:
+        header_b64, payload_b64, signature_b64 = token.split(".")
+        header = json.loads(_b64url_decode(header_b64))
+        if header.get("alg") != "HS256" or header.get("typ") != "JWT":
+            return None
+        signing_input = f"{header_b64}.{payload_b64}"
+        expected = hmac.new(_token_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(expected, _b64url_decode(signature_b64)):
+            return None
+        payload = json.loads(_b64url_decode(payload_b64))
+        if payload.get("type") != "pre_auth":
+            return None
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return {"email": str(payload["sub"]), "audience": str(payload.get("aud", "internal"))}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None

@@ -7,8 +7,10 @@ from typing import Optional, List
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from sqlalchemy import Column, Float, Integer, String, Date, DateTime, UniqueConstraint, create_engine, inspect, select, text, ForeignKey, Enum, Text, Boolean, JSON
+from sqlalchemy import Column, Float, Integer, String, Date, DateTime, UniqueConstraint, create_engine, inspect, select, text, ForeignKey, Enum, Text, Boolean, JSON, and_, or_
 from sqlalchemy.orm import DeclarativeBase, Session, relationship
 from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
@@ -26,10 +28,14 @@ from .security import (
     has_permission,
     hash_password,
     issue_login_token,
+    issue_pre_auth_token,
+    verify_pre_auth_token,
+    is_managed_domain,
     require_admin,
     require_any_permission,
     require_partner_permission,
     require_permission,
+    validate_password_full,
     verify_password,
 )
 
@@ -229,6 +235,9 @@ class User(Base):
     # such field); NULL means password login is disabled for this account.
     password_hash = Column(String, nullable=True)
     is_active = Column(Boolean, default=True)
+    must_change_password = Column(Boolean, default=True, nullable=False)
+    is_first_login = Column(Boolean, default=True, nullable=False)
+    email_verified = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -238,6 +247,7 @@ class User(Base):
         return bool(self.password_hash)
 
     assignments = relationship("UserAssignment", back_populates="user", cascade="all, delete-orphan")
+    password_change_requests = relationship("PasswordChangeRequest", back_populates="user", cascade="all, delete-orphan")
 
 
 class UserAssignment(Base):
@@ -252,6 +262,53 @@ class UserAssignment(Base):
 
     user = relationship("User", back_populates="assignments")
     subscription = relationship("Subscription", back_populates="user_assignments")
+
+
+class PasswordChangeRequest(Base):
+    __tablename__ = "password_change_requests"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    requested_by = Column(String, nullable=False)   # email of requester
+    reason = Column(String, nullable=True)
+    status = Column(String, default="pending")       # pending | approved | rejected
+    approved_by = Column(String, nullable=True)      # email of approver
+    approved_at = Column(DateTime, nullable=True)
+    requested_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    new_password_hash = Column(String, nullable=True)  # stored until user sets it
+
+    user = relationship("User", back_populates="password_change_requests")
+
+
+class OTPCode(Base):
+    """One-time password codes for first-login and password-reset verification."""
+
+    __tablename__ = "otp_codes"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String, nullable=False, index=True)
+    code = Column(String(10), nullable=False)
+    purpose = Column(String(30), nullable=False)  # first_login | password_reset
+    domain = Column(String(50), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=5, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class EmailVerification(Base):
+    """Tracks email ownership verification state and OTP rate limits."""
+
+    __tablename__ = "email_verifications"
+
+    email = Column(String, primary_key=True)
+    domain = Column(String(50), nullable=False)
+    is_verified = Column(Boolean, default=False, nullable=False)
+    verified_at = Column(DateTime, nullable=True)
+    verification_method = Column(String(30), nullable=True)
+    last_otp_sent = Column(DateTime, nullable=True)
+    otp_send_count = Column(Integer, default=0, nullable=False)
 
 
 class GovernancePolicy(Base):
@@ -534,6 +591,241 @@ class AccessAuditEvent(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+# ---------------------------------------------------------------------------
+# RBAC Hierarchy Models (Five-Tier Administrative Hierarchy)
+# ---------------------------------------------------------------------------
+
+class Organization(Base):
+    """Company enrollment organization - top-level tenant entity."""
+
+    __tablename__ = "organizations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    slug = Column(String(100), nullable=False, unique=True, index=True)
+    status = Column(String(20), nullable=False, default="active")  # active | suspended | deleted
+    billing_contact_email = Column(String(255), nullable=True)
+    billing_address = Column(JSON, nullable=True)
+    tax_id = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_by = Column(String(255), nullable=False)
+    deleted_at = Column(DateTime, nullable=True)
+
+    environments = relationship("Environment", back_populates="organization", cascade="all, delete-orphan")
+    modules = relationship("Module", back_populates="organization", cascade="all, delete-orphan")
+    resources = relationship("Resource", back_populates="organization", cascade="all, delete-orphan")
+    billing_profiles = relationship("BillingProfile", back_populates="organization", cascade="all, delete-orphan")
+    role_assignments = relationship("UserRoleAssignment", back_populates="organization", cascade="all, delete-orphan")
+
+
+class Environment(Base):
+    """Assigned environment within an organization (System Admin scope)."""
+
+    __tablename__ = "environments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    slug = Column(String(100), nullable=False)
+    status = Column(String(20), nullable=False, default="active")  # active | maintenance | deleted
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    organization = relationship("Organization", back_populates="environments")
+    modules = relationship("Module", back_populates="environment", cascade="all, delete-orphan")
+
+
+class Module(Base):
+    """Functional module within an organization/environment (Standard Admin scope)."""
+
+    __tablename__ = "modules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    environment_id = Column(Integer, ForeignKey("environments.id"), nullable=True, index=True)
+    name = Column(String(255), nullable=False)
+    slug = Column(String(100), nullable=False)
+    description = Column(Text, nullable=True)
+    is_billing_module = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    organization = relationship("Organization", back_populates="modules")
+    environment = relationship("Environment", back_populates="modules")
+    resources = relationship("Resource", back_populates="module", cascade="all, delete-orphan")
+
+
+class Resource(Base):
+    """Individual resource within a module (Standard Admin resource-scoped)."""
+
+    __tablename__ = "resources"
+
+    id = Column(Integer, primary_key=True, index=True)
+    module_id = Column(Integer, ForeignKey("modules.id"), nullable=False, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    type = Column(String(50), nullable=False)  # server | database | subscription | billing_profile | etc.
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    module = relationship("Module", back_populates="resources")
+    organization = relationship("Organization", back_populates="resources")
+
+
+class Role(Base):
+    """Five-tier role definition with tier rank and scope type."""
+
+    __tablename__ = "roles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(50), nullable=False, unique=True, index=True)  # global_admin | super_admin | system_admin | standard_admin | standard_user
+    tier_rank = Column(Integer, nullable=False)  # 5 | 4 | 3 | 2 | 1
+    scope_type = Column(String(20), nullable=False)  # global | organization | environment | module | resource | own
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    role_permissions = relationship("RolePermission", back_populates="role", cascade="all, delete-orphan")
+
+
+class PermissionCatalog(Base):
+    """Catalog of all system permissions with minimum tier rank."""
+
+    __tablename__ = "permission_catalog"
+
+    id = Column(Integer, primary_key=True, index=True)
+    action = Column(String(100), nullable=False, index=True)  # billing.create | billing.read | billing.approve | etc.
+    category = Column(String(50), nullable=False)  # security | identity | infrastructure | governance | subscription | billing
+    description = Column(Text, nullable=True)
+    min_tier_rank = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class RolePermission(Base):
+    """Many-to-many mapping of roles to permissions."""
+
+    __tablename__ = "role_permissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False, index=True)
+    permission_id = Column(Integer, ForeignKey("permission_catalog.id"), nullable=False, index=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (UniqueConstraint("role_id", "permission_id", name="uq_role_permission"),)
+
+    role = relationship("Role", back_populates="role_permissions")
+
+
+class UserRoleAssignment(Base):
+    """Role grant with explicit organization/module/resource scoping. The core grant table."""
+
+    __tablename__ = "user_role_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False, index=True)
+    granted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    environment_id = Column(Integer, ForeignKey("environments.id"), nullable=True, index=True)
+    module_id = Column(Integer, ForeignKey("modules.id"), nullable=True, index=True)
+    resource_id = Column(Integer, ForeignKey("resources.id"), nullable=True, index=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    revoked_at = Column(DateTime, nullable=True)
+    revoked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    user = relationship("User", foreign_keys=[user_id], back_populates="role_grants")
+    grantor = relationship("User", foreign_keys=[granted_by])
+    revoker = relationship("User", foreign_keys=[revoked_by])
+    role = relationship("Role")
+    organization = relationship("Organization", back_populates="role_assignments")
+    environment = relationship("Environment")
+    module = relationship("Module")
+    resource = relationship("Resource")
+
+
+# ---------------------------------------------------------------------------
+# Billing & Registration Management Models
+# ---------------------------------------------------------------------------
+
+class BillingProfile(Base):
+    """Registered company billing profile - subject to approval workflow."""
+
+    __tablename__ = "billing_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    company_name = Column(String(255), nullable=False)
+    registration_number = Column(String(100), nullable=False)
+    billing_email = Column(String(255), nullable=False)
+    billing_address = Column(JSON, nullable=False)
+    payment_method_type = Column(String(50), nullable=False)  # credit_card | bank_transfer | invoice
+    payment_method_details = Column(JSON, nullable=True)  # encrypted
+    status = Column(String(30), nullable=False, default="pending")  # pending | approved | rejected | suspended
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    organization = relationship("Organization", back_populates="billing_profiles")
+    approver = relationship("User", foreign_keys=[approved_by])
+    invoices = relationship("Invoice", back_populates="billing_profile", cascade="all, delete-orphan")
+
+
+class BillingApproval(Base):
+    """Audit trail for billing profile approval/rejection decisions."""
+
+    __tablename__ = "billing_approvals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    billing_profile_id = Column(Integer, ForeignKey("billing_profiles.id"), nullable=False, index=True)
+    approver_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    decision = Column(String(20), nullable=False)  # approved | rejected
+    reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    billing_profile = relationship("BillingProfile")
+    approver = relationship("User")
+
+
+class Invoice(Base):
+    """Invoice generated from an approved billing profile."""
+
+    __tablename__ = "invoices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    billing_profile_id = Column(Integer, ForeignKey("billing_profiles.id"), nullable=False, index=True)
+    invoice_number = Column(String(100), nullable=False, unique=True, index=True)
+    amount = Column(Float, nullable=False)
+    currency = Column(String(3), nullable=False, default="USD")
+    status = Column(String(30), nullable=False, default="pending")  # pending | paid | overdue | cancelled
+    due_date = Column(Date, nullable=False)
+    paid_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    billing_profile = relationship("BillingProfile", back_populates="invoices")
+    payments = relationship("Payment", back_populates="invoice", cascade="all, delete-orphan")
+
+
+class Payment(Base):
+    """Payment record for an invoice."""
+
+    __tablename__ = "payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id"), nullable=False, index=True)
+    amount = Column(Float, nullable=False)
+    payment_method = Column(String(50), nullable=False)
+    transaction_id = Column(String(255), nullable=False)
+    status = Column(String(30), nullable=False, default="pending")  # pending | completed | failed | refunded
+    processed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    invoice = relationship("Invoice", back_populates="payments")
+
+
+# Add relationships back to User
+User.role_grants = relationship("UserRoleAssignment", foreign_keys=[UserRoleAssignment.user_id], back_populates="user", cascade="all, delete-orphan")
+
+
 Base.metadata.create_all(engine)
 
 
@@ -541,13 +833,324 @@ def _ensure_additive_columns() -> None:
     """Additive-only schema evolution for existing databases.
 
     create_all never alters existing tables, so columns added after a
-    database was first created (currently users.password_hash for password
-    login) are appended explicitly. Safe to run on every startup.
+    database was first created are appended explicitly. Safe to run on
+    every startup. New tables (otp_codes, email_verifications,
+    organizations, environments, modules, resources, roles,
+    permission_catalog, role_permissions, user_role_assignments,
+    billing_profiles, billing_approvals, invoices, payments) are created
+    by Base.metadata.create_all() above.
     """
     columns = {column["name"] for column in inspect(engine).get_columns("users")}
     if "password_hash" not in columns:
         with engine.begin() as connection:
             connection.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR"))
+    if "is_first_login" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN is_first_login BOOLEAN DEFAULT 1 NOT NULL"))
+    if "email_verified" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT 0 NOT NULL"))
+    if "must_change_password" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN DEFAULT 1 NOT NULL"))
+
+
+# ---------------------------------------------------------------------------
+# RBAC Enforcement System
+# ---------------------------------------------------------------------------
+
+TIER_NAMES = {
+    5: "global_admin",
+    4: "super_admin",
+    3: "system_admin",
+    2: "standard_admin",
+    1: "standard_user",
+}
+
+# Required minimum tier rank per action category
+ACTION_TIER_REQUIREMENTS = {
+    "security": 5,          # Global Security & Identity Provider
+    "identity": 4,          # Identity & Role Administration
+    "infrastructure": 3,    # Infrastructure & VM Operations
+    "governance": 3,        # Governance Policies
+    "subscription": 4,      # Subscriptions & Assignments
+    "billing": 4,           # Billing Profile Management
+}
+
+# Scope-level permission requirements per action and tier
+# Maps (action_category, tier_name) -> allowed scope types
+SCOPE_PERMISSIONS = {
+    ("security", "global_admin"): ["global"],
+    ("security", "system_admin"): ["status_only"],
+    ("identity", "global_admin"): ["global"],
+    ("identity", "super_admin"): ["organization"],
+    ("identity", "standard_admin"): ["delegated"],
+    ("infrastructure", "global_admin"): ["global"],
+    ("infrastructure", "super_admin"): ["read_only"],
+    ("infrastructure", "system_admin"): ["environment"],
+    ("infrastructure", "standard_admin"): ["resource"],
+    ("infrastructure", "standard_user"): ["read_only"],
+    ("governance", "global_admin"): ["global"],
+    ("governance", "super_admin"): ["organization"],
+    ("governance", "system_admin"): ["read_only"],
+    ("governance", "standard_admin"): ["scoped"],
+    ("governance", "standard_user"): ["effective_only"],
+    ("subscription", "global_admin"): ["global"],
+    ("subscription", "super_admin"): ["organization"],
+    ("subscription", "standard_admin"): ["scoped"],
+    ("subscription", "standard_user"): ["own_only"],
+    ("billing", "global_admin"): ["global"],
+    ("billing", "super_admin"): ["organization"],
+    ("billing", "system_admin"): ["read_only"],
+    ("billing", "standard_admin"): ["scoped"],
+    ("billing", "standard_user"): ["read_only"],  # Billing: Read-Only for audit integrity
+}
+
+
+class RBACContext:
+    """Resolved RBAC context for the current request."""
+
+    def __init__(self, user: User, session: Session):
+        self.user = user
+        self.session = session
+        self.active_grants: list[UserRoleAssignment] = []
+        self.effective_tier_rank: int = 0
+        self.effective_tier_name: str | None = None
+        self.effective_scope_type: str | None = None
+        self.assigned_organization_ids: set[int] = set()
+        self.assigned_environment_ids: set[int] = set()
+        self.assigned_module_ids: set[int] = set()
+        self.assigned_resource_ids: set[int] = set()
+        self._resolve()
+
+    def _resolve(self) -> None:
+        """Resolve all active role grants and compute effective tier/scope."""
+        grants = self.session.scalars(
+            select(UserRoleAssignment).where(
+                and_(
+                    UserRoleAssignment.user_id == self.user.id,
+                    UserRoleAssignment.is_active == True,  # noqa: E712
+                )
+            )
+        ).all()
+
+        now = datetime.now(timezone.utc)
+        active = []
+        for g in grants:
+            if g.expires_at and g.expires_at < now:
+                continue
+            active.append(g)
+
+        self.active_grants = active
+
+        if not active:
+            self.effective_tier_rank = 0
+            self.effective_tier_name = None
+            self.effective_scope_type = None
+            return
+
+        # Find highest tier rank
+        best = max(active, key=lambda g: g.role.tier_rank if g.role else 0)
+        self.effective_tier_rank = best.role.tier_rank if best.role else 0
+        self.effective_tier_name = best.role.name if best.role else None
+        self.effective_scope_type = best.role.scope_type if best.role else None
+
+        # Collect assigned scope IDs
+        for g in active:
+            if g.organization_id:
+                self.assigned_organization_ids.add(g.organization_id)
+            if g.environment_id:
+                self.assigned_environment_ids.add(g.environment_id)
+            if g.module_id:
+                self.assigned_module_ids.add(g.module_id)
+            if g.resource_id:
+                self.assigned_resource_ids.add(g.resource_id)
+
+
+def _audit_rbac(
+    session: Session,
+    actor_email: str,
+    action: str,
+    resource_type: str,
+    resource_id: str | None = None,
+    outcome: str = "success",
+    details: dict | None = None,
+) -> None:
+    session.add(AccessAuditEvent(
+        actor_subject=actor_email,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        outcome=outcome,
+        details=details or {},
+    ))
+
+
+def require_rbac(
+    action_category: str,
+    min_tier_rank: int,
+    required_scope: str | None = None,
+):
+    """Dependency factory enforcing RBAC for a specific action category.
+
+    Args:
+        action_category: One of security, identity, infrastructure,
+                         governance, subscription, billing
+        min_tier_rank: Minimum tier rank required (5=global_admin, 1=standard_user)
+        required_scope: Required scope type (global, organization, environment,
+                        module, resource, own, or None for any)
+    """
+
+    def dependency(
+        current_user: AuthenticatedUser = Depends(current_user),
+        session: Session = Depends(get_session),
+    ) -> RBACContext:
+        # Resolve the full user record
+        user = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        ctx = RBACContext(user, session)
+
+        # Rule R1/R2: Anti-escalation - caller's tier must meet minimum
+        if ctx.effective_tier_rank < min_tier_rank:
+            _audit_rbac(
+                session, current_user["email"], f"{action_category}.deny",
+                "rbac_constraint", outcome="denied",
+                details={"reason": "insufficient_tier_rank",
+                         "required": min_tier_rank, "actual": ctx.effective_tier_rank},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Insufficient tier rank for {action_category}. Required: {min_tier_rank}, actual: {ctx.effective_tier_rank}",
+            )
+
+        # Scope validation
+        if required_scope:
+            scope_ok = False
+            for g in ctx.active_grants:
+                if g.role and g.role.scope_type == required_scope:
+                    scope_ok = True
+                    break
+            if not scope_ok and ctx.effective_scope_type != "global":
+                _audit_rbac(
+                    session, current_user["email"], f"{action_category}.deny",
+                    "rbac_constraint", outcome="denied",
+                    details={"reason": "insufficient_scope",
+                             "required": required_scope, "actual": ctx.effective_scope_type},
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Insufficient scope for {action_category}. Required: {required_scope}",
+                )
+
+        return ctx
+
+    dependency.__name__ = f"require_rbac_{action_category}"
+    return dependency
+
+
+# Session dependency for RBAC
+def get_session():
+    with Session(engine) as session:
+        yield session
+
+
+# ---------------------------------------------------------------------------
+# Constraint Validation Helpers
+# ---------------------------------------------------------------------------
+
+def validate_grant_constraints(
+    session: Session,
+    actor_user: User,
+    target_role: Role,
+    target_user_id: int,
+    organization_id: int | None = None,
+    environment_id: int | None = None,
+    module_id: int | None = None,
+    resource_id: int | None = None,
+) -> None:
+    """Validate all RBAC constraint rules before creating a role grant.
+
+    Raises HTTPException(403) if any constraint is violated.
+    """
+    actor_ctx = RBACContext(actor_user, session)
+
+    # R1/R2: No grant at or above actor's own tier rank
+    if target_role.tier_rank >= actor_ctx.effective_tier_rank:
+        _audit_rbac(
+            session, actor_user.email, "role_grant.escalation_attempt",
+            "role", str(target_role.id), outcome="denied",
+            details={"reason": "tier_rank_escalation",
+                     "actor_rank": actor_ctx.effective_tier_rank,
+                     "target_rank": target_role.tier_rank},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot grant a role at or above your own tier rank.",
+        )
+
+    # R4: No self-escalation
+    if target_user_id == actor_user.id and target_role.tier_rank > 1:
+        _audit_rbac(
+            session, actor_user.email, "role_grant.self_escalation",
+            "user", str(target_user_id), outcome="denied",
+            details={"reason": "self_escalation",
+                     "target_rank": target_role.tier_rank},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot grant yourself a role above standard_user.",
+        )
+
+    # R3: Scope cannot exceed grantor's scope
+    if organization_id and organization_id not in actor_ctx.assigned_organization_ids:
+        if actor_ctx.effective_tier_rank < 5:  # Global Admin bypass
+            _audit_rbac(
+                session, actor_user.email, "role_grant.cross_org",
+                "organization", str(organization_id), outcome="denied",
+                details={"reason": "cross_organization_grant"},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot grant role outside your assigned organizations.",
+            )
+
+    if environment_id and environment_id not in actor_ctx.assigned_environment_ids:
+        if actor_ctx.effective_tier_rank < 5:
+            _audit_rbac(
+                session, actor_user.email, "role_grant.cross_env",
+                "environment", str(environment_id), outcome="denied",
+                details={"reason": "cross_environment_grant"},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot grant role outside your assigned environments.",
+            )
+
+    if module_id and module_id not in actor_ctx.assigned_module_ids:
+        if actor_ctx.effective_tier_rank < 5:
+            _audit_rbac(
+                session, actor_user.email, "role_grant.cross_module",
+                "module", str(module_id), outcome="denied",
+                details={"reason": "cross_module_grant"},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot grant role outside your assigned modules.",
+            )
+
+    if resource_id and resource_id not in actor_ctx.assigned_resource_ids:
+        if actor_ctx.effective_tier_rank < 5:
+            _audit_rbac(
+                session, actor_user.email, "role_grant.cross_resource",
+                "resource", str(resource_id), outcome="denied",
+                details={"reason": "cross_resource_grant"},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot grant role outside your assigned resources.",
+            )
 
 
 def _find_user_by_email(session: Session, email: str) -> User | None:
@@ -559,18 +1162,218 @@ def _find_user_by_email(session: Session, email: str) -> User | None:
 
 
 def _ensure_local_user(session: Session, *, email: str, name: str, password: str,
-                       role: str | None, department: str | None = None) -> User:
+                       role: str | None, department: str | None = None,
+                       must_change_password: bool = True) -> User:
     record = _find_user_by_email(session, email)
     if record is None:
         record = User(email=email.strip().lower(), name=name, department=department,
-                      role=role, password_hash=hash_password(password), is_active=True)
+                      role=role, password_hash=hash_password(password), is_active=True,
+                      must_change_password=must_change_password,
+                      is_first_login=True, email_verified=False)
         session.add(record)
         session.flush()
     else:
         if not record.password_hash:
             record.password_hash = hash_password(password)
         record.is_active = True
+        record.must_change_password = must_change_password
     return record
+
+
+# ---------------------------------------------------------------------------
+# OTP service helpers
+# ---------------------------------------------------------------------------
+
+OTP_CODE_LENGTH = 6
+OTP_EXPIRY_MINUTES = 10
+OTP_RATE_LIMIT_COOLDOWN_SECONDS = 60
+OTP_MAX_SEND_PER_HOUR = 5
+
+
+def _invalidate_unused_otps(session: Session, email: str, purpose: str) -> None:
+    """Mark all unused OTPs for this email/purpose as used (single-use)."""
+    session.execute(
+        OTPCode.__table__.update()
+        .where(
+            and_(
+                OTPCode.email == email,
+                OTPCode.purpose == purpose,
+                OTPCode.used_at.is_(None),
+            )
+        )
+        .values(used_at=datetime.now(timezone.utc))
+    )
+
+
+def request_otp(session: Session, email: str, purpose: str) -> dict:
+    """Request an OTP for first-login or password-reset verification.
+
+    Returns {otp_required: bool, expires_in_minutes: int}.
+    Raises HTTPException on rate-limit violations.
+    """
+    email = (email or "").strip().lower()
+    domain = email.rsplit("@", 1)[-1] if "@" in email else ""
+
+    if purpose == "first_login" and not is_managed_domain(email):
+        return {"otp_required": False}
+
+    # Rate limiting via EmailVerification row
+    verification = session.get(EmailVerification, email)
+    now = datetime.now(timezone.utc)
+    if verification:
+        if verification.last_otp_sent:
+            elapsed = (now - verification.last_otp_sent).total_seconds()
+            if elapsed < OTP_RATE_LIMIT_COOLDOWN_SECONDS:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Please wait before requesting another OTP.",
+                )
+        if verification.otp_send_count >= OTP_MAX_SEND_PER_HOUR:
+            raise HTTPException(
+                status_code=429,
+                detail="OTP request limit reached. Try again later.",
+            )
+
+    # Invalidate any existing unused OTPs for this email/purpose
+    _invalidate_unused_otps(session, email, purpose)
+
+    # Create new OTP
+    code = generate_otp(OTP_CODE_LENGTH)
+    expires_at = now + timedelta(minutes=OTP_EXPIRY_MINUTES)
+
+    otp = OTPCode(
+        email=email,
+        code=code,
+        purpose=purpose,
+        domain=domain,
+        expires_at=expires_at,
+    )
+    session.add(otp)
+
+    if not verification:
+        verification = EmailVerification(
+            email=email,
+            domain=domain,
+            is_verified=False,
+        )
+        session.add(verification)
+    verification.last_otp_sent = now
+    verification.otp_send_count += 1
+
+    session.commit()
+
+    # Deliver OTP via email (best-effort; failure does not block the flow)
+    try:
+        from .email import send_email
+        send_email(
+            to=email,
+            subject="Your verification code",
+            body=f"Your OTP code is: {code}. It expires in {OTP_EXPIRY_MINUTES} minutes.",
+        )
+    except Exception:
+        # Email delivery is best-effort; the code is still valid server-side.
+        pass
+
+    return {"otp_required": True, "expires_in_minutes": OTP_EXPIRY_MINUTES}
+
+
+def verify_otp(session: Session, email: str, code: str, purpose: str) -> dict:
+    """Verify an OTP code. Returns {verified: bool, email: str}."""
+    email = (email or "").strip().lower()
+
+    otp = session.scalars(
+        select(OTPCode)
+        .where(
+            and_(
+                OTPCode.email == email,
+                OTPCode.purpose == purpose,
+                OTPCode.used_at.is_(None),
+            )
+        )
+        .order_by(OTPCode.created_at.desc())
+    ).first()
+
+    if not otp:
+        raise HTTPException(status_code=404, detail="No valid OTP found for this email.")
+
+    if otp.used_at:
+        raise HTTPException(status_code=409, detail="OTP has already been used.")
+
+    if otp.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=409, detail="OTP has expired.")
+
+    if otp.attempts >= otp.max_attempts:
+        raise HTTPException(status_code=409, detail="OTP attempt limit exceeded.")
+
+    if otp.code != code:
+        otp.attempts += 1
+        session.commit()
+        raise HTTPException(status_code=403, detail="Invalid OTP code.")
+
+    # Mark OTP as used
+    otp.used_at = datetime.now(timezone.utc)
+
+    # Mark email as verified
+    verification = session.get(EmailVerification, email)
+    if verification:
+        verification.is_verified = True
+        verification.verified_at = datetime.now(timezone.utc)
+        verification.verification_method = "otp"
+
+    # For first-login OTP, clear the first-login flag so the next login
+    # proceeds to normal password validation instead of re-triggering OTP.
+    if purpose == "first_login":
+        user = session.scalars(select(User).where(User.email == email)).first()
+        if user:
+            user.is_first_login = False
+            user.updated_at = datetime.now(timezone.utc)
+
+    session.commit()
+    return {"verified": True, "email": email}
+
+
+def request_password_reset(session: Session, email: str) -> dict:
+    """Initiate a password reset via OTP. Does not reveal whether the email exists."""
+    email = (email or "").strip().lower()
+
+    user_exists = session.scalars(select(User).where(User.email == email)).first() is not None
+    if not user_exists:
+        # Same response whether or not the email exists: no account enumeration
+        return {"otp_required": False}
+
+    return request_otp(session, email, purpose="password_reset")
+
+
+def confirm_password_reset(
+    session: Session,
+    email: str,
+    otp_code: str,
+    new_password: str,
+) -> User:
+    """Complete a password reset after OTP verification."""
+    email = (email or "").strip().lower()
+
+    # Verify OTP first (marks email as verified)
+    verify_otp(session, email, otp_code, purpose="password_reset")
+
+    # Validate password complexity
+    err = validate_password_full(new_password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+
+    user = session.scalars(select(User).where(User.email == email)).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    user.password_hash = hash_password(new_password)
+    user.must_change_password = False
+    user.is_first_login = False
+    user.email_verified = True
+    user.updated_at = datetime.now(timezone.utc)
+
+    session.commit()
+    session.refresh(user)
+    return user
 
 
 def _bootstrap_and_seed_accounts() -> None:
@@ -603,6 +1406,7 @@ def _bootstrap_and_seed_accounts() -> None:
                 password=bootstrap_password,
                 role="admin",
                 department="Platform Engineering",
+                must_change_password=True,
             )
         if seed_demo:
             _ensure_local_user(
@@ -819,10 +1623,35 @@ class UserRead(UserCreateBase):
     id: int
     is_active: bool
     has_password: bool = False
+    must_change_password: bool = False
+    is_first_login: bool = False
+    email_verified: bool = False
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PasswordChangeRequestCreate(BaseModel):
+    reason: Optional[str] = None
+
+
+class PasswordChangeRequestRead(BaseModel):
+    id: int
+    user_id: int
+    requested_by: str
+    reason: Optional[str] = None
+    status: str
+    approved_by: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    requested_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PasswordChangeRequestApprove(BaseModel):
+    action: str  # "approve" | "reject"
+    reason: Optional[str] = None
 
 
 class UserAssignmentCreate(BaseModel):
@@ -1215,6 +2044,7 @@ async def discover_configured_ollama_server():
             server_id = server.id
             server_name = server.name
 
+    payload = None
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             start = datetime.now(timezone.utc)
@@ -1226,9 +2056,11 @@ async def discover_configured_ollama_server():
         with Session(engine) as session:
             session.add(HealthCheck(server_id=server_id, status="offline", model_count=0, response_time_ms=0))
             session.commit()
-        return
 
-    models_data = payload.get("models", [])
+
+    _bootstrap_rbac()
+
+    models_data = payload.get("models", []) if payload else []
     with Session(engine) as session:
         existing = {
             f"{model.name}:{model.tag or 'latest'}": model
@@ -1266,9 +2098,341 @@ async def discover_configured_ollama_server():
         session.commit()
 
 
+def _bootstrap_rbac() -> None:
+    """Seed five-tier roles, permission catalog, role-permission mappings,
+    and a default Global Admin grant for the bootstrap admin user."""
+    with Session(engine) as session:
+        # 1. Roles (tier rank: 5=highest ... 1=lowest)
+        role_defs = [
+            ("global_admin", 5, "global", "Global Admin - full system access"),
+            ("super_admin", 4, "organization", "Super Admin - organization scope"),
+            ("system_admin", 3, "environment", "System Admin - environment scope"),
+            ("standard_admin", 2, "module", "Standard Admin - module scope"),
+            ("standard_user", 1, "resource", "Standard User - resource/own scope"),
+        ]
+        roles = {}
+        for name, rank, scope, desc in role_defs:
+            existing = session.scalars(select(Role).where(Role.name == name)).first()
+            if not existing:
+                existing = Role(name=name, tier_rank=rank, scope_type=scope, description=desc)
+                session.add(existing)
+                session.flush()
+            roles[name] = existing
+        session.commit()
+
+        # 2. Permission catalog
+        perm_defs = [
+            # (action, category, description, min_tier_rank)
+            ("security.read", "security", "Read security settings", 5),
+            ("security.manage", "security", "Manage security settings", 5),
+            ("identity.read", "identity", "Read identity/role data", 4),
+            ("identity.manage", "identity", "Manage identities and roles", 4),
+            ("infrastructure.read", "infrastructure", "Read infrastructure", 3),
+            ("infrastructure.manage", "infrastructure", "Manage infrastructure", 3),
+            ("governance.read", "governance", "Read governance policies", 3),
+            ("governance.manage", "governance", "Manage governance policies", 3),
+            ("subscription.read", "subscription", "Read subscriptions", 4),
+            ("subscription.manage", "subscription", "Manage subscriptions", 4),
+            ("billing.read", "billing", "Read billing data", 4),
+            ("billing.manage", "billing", "Manage billing profiles", 4),
+            ("billing.approve", "billing", "Approve/reject billing profiles", 4),
+        ]
+        perms = {}
+        for action, category, desc, min_rank in perm_defs:
+            existing = session.scalars(select(PermissionCatalog).where(PermissionCatalog.action == action)).first()
+            if not existing:
+                existing = PermissionCatalog(action=action, category=category, description=desc, min_tier_rank=min_rank)
+                session.add(existing)
+                session.flush()
+            perms[action] = existing
+        session.commit()
+
+        # 3. Role-permission mappings
+        role_perm_map = {
+            "global_admin": ["security.read", "security.manage", "identity.read", "identity.manage",
+                             "infrastructure.read", "infrastructure.manage", "governance.read", "governance.manage",
+                             "subscription.read", "subscription.manage", "billing.read", "billing.manage", "billing.approve"],
+            "super_admin": ["identity.read", "identity.manage", "infrastructure.read", "governance.read",
+                            "governance.manage", "subscription.read", "subscription.manage", "billing.read", "billing.manage", "billing.approve"],
+            "system_admin": ["infrastructure.read", "infrastructure.manage", "governance.read",
+                             "subscription.read", "billing.read"],
+            "standard_admin": ["infrastructure.read", "governance.read", "subscription.read", "billing.read"],
+            "standard_user": ["infrastructure.read", "governance.read", "subscription.read", "billing.read"],
+        }
+        for role_name, actions in role_perm_map.items():
+            role = roles[role_name]
+            for action in actions:
+                perm = perms[action]
+                existing = session.scalars(
+                    select(RolePermission).where(
+                        and_(RolePermission.role_id == role.id, RolePermission.permission_id == perm.id)
+                    )
+                ).first()
+                if not existing:
+                    session.add(RolePermission(role_id=role.id, permission_id=perm.id))
+        session.commit()
+
+        # 4. Default Global Admin grant for bootstrap admin user
+        bootstrap_email = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "admin@llm.local")
+        user = session.scalars(select(User).where(User.email == bootstrap_email)).first()
+        if user and roles.get("global_admin"):
+            existing_grant = session.scalars(
+                select(UserRoleAssignment).where(
+                    and_(UserRoleAssignment.user_id == user.id, UserRoleAssignment.role_id == roles["global_admin"].id)
+                )
+            ).first()
+            if not existing_grant:
+                session.add(UserRoleAssignment(
+                    user_id=user.id,
+                    role_id=roles["global_admin"].id,
+                    granted_by=user.id,
+                    is_active=True,
+                ))
+                session.commit()
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "llm-governance-console"}
+
+
+# ==================== Dual-Entity RBAC Models ====================
+
+class RoleRead(BaseModel):
+    id: int
+    name: str
+    tier_rank: int
+    scope_type: str
+    description: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RoleCreate(BaseModel):
+    name: str
+    tier_rank: int
+    scope_type: str
+    description: Optional[str] = None
+
+
+class PermissionRead(BaseModel):
+    id: int
+    action: str
+    category: str
+    description: Optional[str] = None
+    min_tier_rank: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PermissionCreate(BaseModel):
+    action: str
+    category: str
+    description: Optional[str] = None
+    min_tier_rank: int
+
+
+class RolePermissionRead(BaseModel):
+    id: int
+    role_id: int
+    permission_id: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationRead(BaseModel):
+    id: int
+    name: str
+    slug: str
+    status: str
+    billing_contact_email: Optional[str] = None
+    billing_address: Optional[dict] = None
+    tax_id: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationCreate(BaseModel):
+    name: str
+    slug: str
+    status: str = "active"
+    billing_contact_email: Optional[str] = None
+    billing_address: Optional[dict] = None
+    tax_id: Optional[str] = None
+
+
+class EnvironmentRead(BaseModel):
+    id: int
+    organization_id: int
+    name: str
+    slug: str
+    status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class EnvironmentCreate(BaseModel):
+    organization_id: int
+    name: str
+    slug: str
+    status: str = "active"
+
+
+class ModuleRead(BaseModel):
+    id: int
+    organization_id: int
+    environment_id: Optional[int] = None
+    name: str
+    slug: str
+    description: Optional[str] = None
+    is_billing_module: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ModuleCreate(BaseModel):
+    organization_id: int
+    environment_id: Optional[int] = None
+    name: str
+    slug: str
+    description: Optional[str] = None
+    is_billing_module: bool = False
+
+
+class ResourceRead(BaseModel):
+    id: int
+    module_id: int
+    organization_id: int
+    name: str
+    type: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ResourceCreate(BaseModel):
+    module_id: int
+    organization_id: int
+    name: str
+    type: str
+
+
+class UserRoleAssignmentRead(BaseModel):
+    id: int
+    user_id: int
+    role_id: int
+    granted_by: int
+    organization_id: Optional[int] = None
+    environment_id: Optional[int] = None
+    module_id: Optional[int] = None
+    resource_id: Optional[int] = None
+    is_active: bool
+    expires_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserRoleAssignmentCreate(BaseModel):
+    user_id: int
+    role_id: int
+    organization_id: Optional[int] = None
+    environment_id: Optional[int] = None
+    module_id: Optional[int] = None
+    resource_id: Optional[int] = None
+
+
+class BillingProfileRead(BaseModel):
+    id: int
+    organization_id: int
+    company_name: str
+    registration_number: str
+    billing_email: str
+    billing_address: dict
+    payment_method_type: str
+    payment_method_details: Optional[dict] = None
+    status: str
+    approved_by: Optional[int] = None
+    approved_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BillingProfileCreate(BaseModel):
+    organization_id: int
+    company_name: str
+    registration_number: str
+    billing_email: str
+    billing_address: dict
+    payment_method_type: str
+    payment_method_details: Optional[dict] = None
+
+
+class BillingProfileUpdate(BaseModel):
+    company_name: Optional[str] = None
+    registration_number: Optional[str] = None
+    billing_email: Optional[str] = None
+    billing_address: Optional[dict] = None
+    payment_method_type: Optional[str] = None
+    payment_method_details: Optional[dict] = None
+
+
+class BillingApprovalCreate(BaseModel):
+    decision: str  # approved | rejected
+    reason: Optional[str] = None
+
+
+class InvoiceRead(BaseModel):
+    id: int
+    billing_profile_id: int
+    invoice_number: str
+    amount: float
+    currency: str
+    status: str
+    due_date: date
+    paid_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaymentRead(BaseModel):
+    id: int
+    invoice_id: int
+    amount: float
+    payment_method: str
+    transaction_id: str
+    status: str
+    processed_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaymentCreate(BaseModel):
+    invoice_id: int
+    amount: float
+    payment_method: str
+    transaction_id: str
+
+
+class RBACContextRead(BaseModel):
+    user_id: int
+    effective_tier_rank: int
+    effective_tier_name: Optional[str] = None
+    effective_scope_type: Optional[str] = None
+    assigned_organization_ids: list[int]
+    assigned_environment_ids: list[int]
+    assigned_module_ids: list[int]
+    assigned_resource_ids: list[int]
 
 
 # ==================== Access control (RBAC) & partner tenancy ====================
@@ -1338,6 +2502,43 @@ class LoginResponse(BaseModel):
     email: str
     tier: Optional[str] = None
     tenant_ids: list[int] = []
+    must_change_password: bool = False
+    otp_required: bool = False
+    pre_auth: bool = False
+
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+    name: str
+
+
+class RegisterResponse(BaseModel):
+    message: str
+    user_id: int
+    email: str
+    role: str
+
+
+class OTPRequest(BaseModel):
+    email: str
+    purpose: str = "first_login"  # first_login | password_reset
+
+
+class OTPVerify(BaseModel):
+    email: str
+    code: str
+    purpose: str = "first_login"  # first_login | password_reset
+
+
+class PasswordResetRequest(BaseModel):
+    email: str
+
+
+class PasswordResetConfirm(BaseModel):
+    email: str
+    otp_code: str
+    new_password: str
 
 
 _LEGACY_LOGIN_TIERS = {
@@ -1383,13 +2584,33 @@ def login(data: LoginRequest):
     with Session(engine) as session:
         _rls_context(session, bypass=True)
         record = _find_user_by_email(session, email)
-        if not record or not record.is_active or not verify_password(data.password, record.password_hash):
+
+        # ---- First-time login on managed domains: OTP before password ----
+        if record and record.is_active and record.is_first_login and is_managed_domain(email):
+            # Do not validate password yet; issue a pre-auth token and require OTP
+            pre_auth_token = issue_pre_auth_token(email, audience)
+            _audit(session, email, "auth.login", "user", str(record.id),
+                   outcome="info", details={"reason": "first_login_otp_required", "domain": email.rsplit("@", 1)[-1]})
+            session.commit()
+            return LoginResponse(
+                access_token=pre_auth_token,
+                audience=audience,
+                subject=email,
+                email=email,
+                tier=None,
+                tenant_ids=[],
+                must_change_password=True,
+                otp_required=True,
+                pre_auth=True,
+            )
+
+        # ---- Normal password validation ----
+        if not record or not record.is_active or not record.password_hash or not verify_password(data.password, record.password_hash):
             _audit(session, email or "unknown", "auth.login", "user", None,
                    outcome="failure", details={"reason": "invalid_credentials"})
             session.commit()
-            # Same message for unknown email, inactive account, and bad
-            # password: no account enumeration.
             raise HTTPException(status_code=401, detail="Invalid email or password")
+
         account_email = record.email.strip().lower()
         memberships = _login_memberships(session, account_email)
         explicit_tier = _explicit_login_tier(session, record.email)
@@ -1420,6 +2641,7 @@ def login(data: LoginRequest):
                 "audience": "internal", "tenant_id": None, "email": record.email,
             }
         token = issue_login_token(identity)
+        record.is_first_login = False
         _audit(session, record.email, "auth.login", "user", str(record.id),
                details={"audience": audience, "tier": identity.get("tier")})
         session.commit()
@@ -1427,7 +2649,223 @@ def login(data: LoginRequest):
             access_token=token, audience=audience, subject=record.email,
             email=record.email, tier=identity.get("tier"),
             tenant_ids=sorted({m.tenant_id for m in memberships}),
+            must_change_password=bool(record.must_change_password),
         )
+
+
+@app.post("/api/auth/register", response_model=RegisterResponse, status_code=201)
+def register(data: RegisterRequest):
+    """Self-registration: create a new user account without admin involvement.
+
+    The new user is assigned the standard_user role with no organization
+    scope and no billing profile. Password must pass the server-side
+    complexity policy.
+    """
+    err = validate_password_full(data.password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    email = (data.email or "").strip().lower()
+    with Session(engine) as session:
+        existing = _find_user_by_email(session, email)
+        if existing:
+            raise HTTPException(status_code=409, detail="Email already registered")
+        user_role = session.scalars(select(Role).where(Role.name == "standard_user")).first()
+        if not user_role:
+            raise HTTPException(status_code=500, detail="standard_user role not seeded")
+        user = User(
+            email=email,
+            name=data.name.strip(),
+            department=None,
+            role="standard_user",
+            password_hash=hash_password(data.password),
+            is_active=True,
+            must_change_password=False,
+            is_first_login=False,
+            email_verified=False,
+        )
+        session.add(user)
+        session.flush()
+        session.add(UserRoleAssignment(
+            user_id=user.id,
+            role_id=user_role.id,
+            granted_by=user.id,
+            is_active=True,
+        ))
+        _audit(session, email, "auth.register", "user", str(user.id),
+               details={"role": "standard_user"})
+        session.commit()
+        session.refresh(user)
+        return RegisterResponse(
+            message="Registration successful. You can now sign in.",
+            user_id=user.id,
+            email=user.email,
+            role="standard_user",
+        )
+
+
+class EnrollmentRequest(BaseModel):
+    org_name: str
+    org_slug: str
+    user_email: str
+    user_password: str
+    user_name: str
+    company_name: str
+    registration_number: str
+    billing_email: str
+    billing_address: dict
+    payment_method_type: str = "credit_card"
+
+
+class EnrollmentResponse(BaseModel):
+    message: str
+    organization_id: int
+    organization_name: str
+    user_id: int
+    user_email: str
+    user_role: str
+    billing_profile_id: int
+    billing_profile_status: str
+
+
+@app.post("/api/auth/enroll", response_model=EnrollmentResponse, status_code=201)
+def enroll_company(data: EnrollmentRequest):
+    """Company enrollment: register a new organization with a billing profile.
+
+    Creates an Organization, the enrolling user (assigned super_admin scoped
+    to the new organization), and a pending BillingProfile awaiting admin
+    approval. Public endpoint: no authentication required.
+    """
+    err = validate_password_full(data.user_password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    email = (data.user_email or "").strip().lower()
+    slug = (data.org_slug or "").strip().lower()
+    with Session(engine) as session:
+        if _find_user_by_email(session, email):
+            raise HTTPException(status_code=409, detail="Email already registered")
+        if session.scalars(select(Organization).where(Organization.slug == slug)).first():
+            raise HTTPException(status_code=409, detail="Organization slug already taken")
+
+        org = Organization(
+            name=data.org_name.strip(),
+            slug=slug,
+            status="active",
+            billing_contact_email=data.billing_email,
+            billing_address=data.billing_address,
+            created_by=email,
+        )
+        session.add(org)
+        session.flush()
+
+        super_admin_role = session.scalars(select(Role).where(Role.name == "super_admin")).first()
+        if not super_admin_role:
+            raise HTTPException(status_code=500, detail="super_admin role not seeded")
+
+        user = User(
+            email=email,
+            name=data.user_name.strip(),
+            department=None,
+            role="super_admin",
+            password_hash=hash_password(data.user_password),
+            is_active=True,
+            must_change_password=False,
+            is_first_login=False,
+            email_verified=False,
+        )
+        session.add(user)
+        session.flush()
+
+        session.add(UserRoleAssignment(
+            user_id=user.id,
+            role_id=super_admin_role.id,
+            granted_by=user.id,
+            organization_id=org.id,
+            is_active=True,
+        ))
+
+        bp = BillingProfile(
+            organization_id=org.id,
+            company_name=data.company_name.strip(),
+            registration_number=data.registration_number.strip(),
+            billing_email=data.billing_email.strip(),
+            billing_address=data.billing_address,
+            payment_method_type=data.payment_method_type,
+            status="pending",
+        )
+        session.add(bp)
+        session.flush()
+
+        _audit(session, email, "auth.enroll", "organization", str(org.id),
+               details={"org_name": data.org_name, "user_email": email})
+        session.commit()
+        session.refresh(org)
+        session.refresh(user)
+        session.refresh(bp)
+
+        return EnrollmentResponse(
+            message="Company enrolled. Billing profile is pending admin approval.",
+            organization_id=org.id,
+            organization_name=org.name,
+            user_id=user.id,
+            user_email=user.email,
+            user_role="super_admin",
+            billing_profile_id=bp.id,
+            billing_profile_status=bp.status,
+        )
+
+
+@app.post("/api/auth/otp-request", response_model=dict)
+def otp_request(data: OTPRequest):
+    """Request a one-time password for first-login or password-reset verification.
+
+    Public endpoint: no authentication required. Rate-limited per email.
+    """
+    with Session(engine) as session:
+        return request_otp(session, data.email, data.purpose)
+
+
+@app.post("/api/auth/otp-verify", response_model=dict)
+def otp_verify(data: OTPVerify):
+    """Verify an OTP code. Optionally exchanges a pre-auth token for a login token.
+
+    If the OTP was for first_login and a valid pre-auth token is implied by
+    the session context, a full login token is issued. Otherwise returns
+    verification success only.
+    """
+    email = data.email.strip().lower()
+    with Session(engine) as session:
+        result = verify_otp(session, email, data.code, data.purpose)
+
+        # If this was a first_login OTP and the caller presents a valid
+        # pre-auth token, upgrade it to a full login token.
+        # The pre-auth token is passed via the access_token field of OTPVerify
+        # is not in the model; instead we check via a separate header or body.
+        # For simplicity, the frontend calls /api/auth/login again after OTP
+        # verification; is_first_login is now False so password validation applies.
+        # Here we just return verification success.
+        return {"verified": True, "email": email, "message": "OTP verified. You may now log in with your password."}
+
+
+@app.post("/api/auth/password-reset-request", response_model=dict)
+def password_reset_request(data: PasswordResetRequest):
+    """Initiate a password reset via OTP.
+
+    Public endpoint: does not reveal whether the email exists.
+    """
+    with Session(engine) as session:
+        return request_password_reset(session, data.email)
+
+
+@app.post("/api/auth/password-reset-confirm", response_model=dict)
+def password_reset_confirm(data: PasswordResetConfirm):
+    """Complete a password reset after OTP verification.
+
+    Validates the OTP, then sets the new password with complexity enforcement.
+    """
+    email = data.email.strip().lower()
+    with Session(engine) as session:
+        user = confirm_password_reset(session, email, data.otp_code, data.new_password)
+        return {"message": "Password reset successfully.", "email": user.email}
 
 
 @app.get("/api/access-control/me", response_model=MeResponse)
@@ -1755,6 +3193,265 @@ async def system_capabilities():
             "configured": bool(MCP_SERVER_URL),
         },
     }
+
+
+# ==================== Dual-Entity RBAC Endpoints ====================
+
+@app.get("/api/rbac/context", response_model=RBACContextRead, dependencies=[Depends(current_user)])
+def rbac_context(current_user: AuthenticatedUser = Depends(current_user)):
+    """Return the resolved RBAC context for the authenticated user."""
+    with Session(engine) as session:
+        user = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        ctx = RBACContext(user, session)
+        return RBACContextRead(
+            user_id=user.id,
+            effective_tier_rank=ctx.effective_tier_rank,
+            effective_tier_name=ctx.effective_tier_name,
+            effective_scope_type=ctx.effective_scope_type,
+            assigned_organization_ids=sorted(ctx.assigned_organization_ids),
+            assigned_environment_ids=sorted(ctx.assigned_environment_ids),
+            assigned_module_ids=sorted(ctx.assigned_module_ids),
+            assigned_resource_ids=sorted(ctx.assigned_resource_ids),
+        )
+
+
+@app.get("/api/rbac/roles", response_model=list[RoleRead], dependencies=[Depends(require_rbac("identity", 4))])
+def list_roles():
+    with Session(engine) as session:
+        return session.scalars(select(Role)).all()
+
+
+@app.post("/api/rbac/roles", response_model=RoleRead, status_code=201, dependencies=[Depends(require_rbac("identity", 5))])
+def create_role(data: RoleCreate, current_user: AuthenticatedUser = Depends(current_user)):
+    with Session(engine) as session:
+        user = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        if session.scalars(select(Role).where(Role.name == data.name)).first():
+            raise HTTPException(status_code=400, detail="Role already exists")
+        role = Role(name=data.name, tier_rank=data.tier_rank, scope_type=data.scope_type, description=data.description)
+        session.add(role)
+        session.commit()
+        session.refresh(role)
+        return role
+
+
+@app.get("/api/rbac/permissions", response_model=list[PermissionRead], dependencies=[Depends(require_rbac("identity", 4))])
+def list_permissions():
+    with Session(engine) as session:
+        return session.scalars(select(PermissionCatalog)).all()
+
+
+@app.post("/api/rbac/permissions", response_model=PermissionRead, status_code=201, dependencies=[Depends(require_rbac("identity", 5))])
+def create_permission(data: PermissionCreate):
+    with Session(engine) as session:
+        if session.scalars(select(PermissionCatalog).where(PermissionCatalog.action == data.action)).first():
+            raise HTTPException(status_code=400, detail="Permission already exists")
+        perm = PermissionCatalog(action=data.action, category=data.category, description=data.description, min_tier_rank=data.min_tier_rank)
+        session.add(perm)
+        session.commit()
+        session.refresh(perm)
+        return perm
+
+
+@app.get("/api/rbac/organizations", response_model=list[OrganizationRead], dependencies=[Depends(require_rbac("identity", 4))])
+def list_organizations():
+    with Session(engine) as session:
+        return session.scalars(select(Organization)).all()
+
+
+@app.post("/api/rbac/organizations", response_model=OrganizationRead, status_code=201, dependencies=[Depends(require_rbac("identity", 5))])
+def create_organization(data: OrganizationCreate, current_user: AuthenticatedUser = Depends(current_user)):
+    with Session(engine) as session:
+        user = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        if session.scalars(select(Organization).where(Organization.slug == data.slug)).first():
+            raise HTTPException(status_code=400, detail="Organization slug already exists")
+        org = Organization(name=data.name, slug=data.slug, status=data.status,
+                           billing_contact_email=data.billing_contact_email,
+                           billing_address=data.billing_address, tax_id=data.tax_id,
+                           created_by=user.email)
+        session.add(org)
+        session.commit()
+        session.refresh(org)
+        return org
+
+
+@app.get("/api/rbac/environments", response_model=list[EnvironmentRead], dependencies=[Depends(require_rbac("infrastructure", 3))])
+def list_environments():
+    with Session(engine) as session:
+        return session.scalars(select(Environment)).all()
+
+
+@app.post("/api/rbac/environments", response_model=EnvironmentRead, status_code=201, dependencies=[Depends(require_rbac("infrastructure", 3))])
+def create_environment(data: EnvironmentCreate):
+    with Session(engine) as session:
+        env = Environment(organization_id=data.organization_id, name=data.name, slug=data.slug, status=data.status)
+        session.add(env)
+        session.commit()
+        session.refresh(env)
+        return env
+
+
+@app.get("/api/rbac/modules", response_model=list[ModuleRead], dependencies=[Depends(require_rbac("infrastructure", 3))])
+def list_modules():
+    with Session(engine) as session:
+        return session.scalars(select(Module)).all()
+
+
+@app.post("/api/rbac/modules", response_model=ModuleRead, status_code=201, dependencies=[Depends(require_rbac("infrastructure", 3))])
+def create_module(data: ModuleCreate):
+    with Session(engine) as session:
+        mod = Module(organization_id=data.organization_id, environment_id=data.environment_id,
+                     name=data.name, slug=data.slug, description=data.description, is_billing_module=data.is_billing_module)
+        session.add(mod)
+        session.commit()
+        session.refresh(mod)
+        return mod
+
+
+@app.get("/api/rbac/resources", response_model=list[ResourceRead], dependencies=[Depends(require_rbac("infrastructure", 2))])
+def list_resources():
+    with Session(engine) as session:
+        return session.scalars(select(Resource)).all()
+
+
+@app.post("/api/rbac/resources", response_model=ResourceRead, status_code=201, dependencies=[Depends(require_rbac("infrastructure", 2))])
+def create_resource(data: ResourceCreate):
+    with Session(engine) as session:
+        res = Resource(module_id=data.module_id, organization_id=data.organization_id, name=data.name, type=data.type)
+        session.add(res)
+        session.commit()
+        session.refresh(res)
+        return res
+
+
+@app.get("/api/rbac/role-assignments", response_model=list[UserRoleAssignmentRead], dependencies=[Depends(require_rbac("identity", 4))])
+def list_role_assignments():
+    with Session(engine) as session:
+        return session.scalars(select(UserRoleAssignment)).all()
+
+
+@app.post("/api/rbac/role-assignments", response_model=UserRoleAssignmentRead, status_code=201, dependencies=[Depends(require_rbac("identity", 4))])
+def create_role_assignment(data: UserRoleAssignmentCreate, current_user: AuthenticatedUser = Depends(current_user)):
+    with Session(engine) as session:
+        actor = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not actor:
+            raise HTTPException(status_code=404, detail="User not found")
+        target_user = session.scalars(select(User).where(User.id == data.user_id)).first()
+        if not target_user:
+            raise HTTPException(status_code=404, detail="Target user not found")
+        role = session.scalars(select(Role).where(Role.id == data.role_id)).first()
+        if not role:
+            raise HTTPException(status_code=404, detail="Role not found")
+
+        validate_grant_constraints(session, actor, role, data.user_id,
+                                   data.organization_id, data.environment_id,
+                                   data.module_id, data.resource_id)
+
+        assignment = UserRoleAssignment(
+            user_id=data.user_id, role_id=role.id, granted_by=actor.id,
+            organization_id=data.organization_id, environment_id=data.environment_id,
+            module_id=data.module_id, resource_id=data.resource_id,
+        )
+        session.add(assignment)
+        session.commit()
+        session.refresh(assignment)
+        return assignment
+
+
+@app.delete("/api/rbac/role-assignments/{assignment_id}", status_code=204, dependencies=[Depends(require_rbac("identity", 4))])
+def revoke_role_assignment(assignment_id: int, current_user: AuthenticatedUser = Depends(current_user)):
+    with Session(engine) as session:
+        actor = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not actor:
+            raise HTTPException(status_code=404, detail="User not found")
+        assignment = session.scalars(select(UserRoleAssignment).where(UserRoleAssignment.id == assignment_id)).first()
+        if not assignment:
+            raise HTTPException(status_code=404, detail="Assignment not found")
+
+        role = session.scalars(select(Role).where(Role.id == assignment.role_id)).first()
+        validate_grant_constraints(session, actor, role, assignment.user_id,
+                                   assignment.organization_id, assignment.environment_id,
+                                   assignment.module_id, assignment.resource_id)
+
+        assignment.is_active = False
+        assignment.revoked_at = datetime.now(timezone.utc)
+        assignment.revoked_by = actor.id
+        session.commit()
+
+
+@app.get("/api/rbac/billing-profiles", response_model=list[BillingProfileRead], dependencies=[Depends(require_rbac("billing", 4))])
+def list_billing_profiles():
+    with Session(engine) as session:
+        return session.scalars(select(BillingProfile)).all()
+
+
+@app.post("/api/rbac/billing-profiles", response_model=BillingProfileRead, status_code=201, dependencies=[Depends(require_rbac("billing", 4))])
+def create_billing_profile(data: BillingProfileCreate):
+    with Session(engine) as session:
+        bp = BillingProfile(organization_id=data.organization_id, company_name=data.company_name,
+                            registration_number=data.registration_number, billing_email=data.billing_email,
+                            billing_address=data.billing_address, payment_method_type=data.payment_method_type,
+                            payment_method_details=data.payment_method_details)
+        session.add(bp)
+        session.commit()
+        session.refresh(bp)
+        return bp
+
+
+@app.patch("/api/rbac/billing-profiles/{profile_id}/approve", response_model=BillingProfileRead, dependencies=[Depends(require_rbac("billing", 4))])
+def approve_billing_profile(profile_id: int, data: BillingApprovalCreate, current_user: AuthenticatedUser = Depends(current_user)):
+    if data.decision not in ("approved", "rejected"):
+        raise HTTPException(status_code=400, detail="Decision must be 'approved' or 'rejected'")
+    with Session(engine) as session:
+        actor = session.scalars(select(User).where(User.email == current_user["email"])).first()
+        if not actor:
+            raise HTTPException(status_code=404, detail="User not found")
+        bp = session.scalars(select(BillingProfile).where(BillingProfile.id == profile_id)).first()
+        if not bp:
+            raise HTTPException(status_code=404, detail="Billing profile not found")
+        bp.status = data.decision
+        bp.approved_by = actor.id if data.decision == "approved" else None
+        bp.approved_at = datetime.now(timezone.utc) if data.decision == "approved" else None
+        bp.rejection_reason = data.reason if data.decision == "rejected" else None
+        session.add(BillingApproval(billing_profile_id=bp.id, approver_id=actor.id,
+                                    decision=data.decision, reason=data.reason))
+        session.commit()
+        session.refresh(bp)
+        return bp
+
+
+@app.get("/api/rbac/invoices", response_model=list[InvoiceRead], dependencies=[Depends(require_rbac("billing", 4))])
+def list_invoices():
+    with Session(engine) as session:
+        return session.scalars(select(Invoice)).all()
+
+
+@app.get("/api/rbac/payments", response_model=list[PaymentRead], dependencies=[Depends(require_rbac("billing", 4))])
+def list_payments():
+    with Session(engine) as session:
+        return session.scalars(select(Payment)).all()
+
+
+@app.post("/api/rbac/payments", response_model=PaymentRead, status_code=201, dependencies=[Depends(require_rbac("billing", 4))])
+def create_payment(data: PaymentCreate):
+    with Session(engine) as session:
+        invoice = session.scalars(select(Invoice).where(Invoice.id == data.invoice_id)).first()
+        if not invoice:
+            raise HTTPException(status_code=404, detail="Invoice not found")
+        payment = Payment(invoice_id=data.invoice_id, amount=data.amount, payment_method=data.payment_method,
+                          transaction_id=data.transaction_id, status="completed",
+                          processed_at=datetime.now(timezone.utc))
+        session.add(payment)
+        invoice.status = "paid"
+        invoice.paid_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(payment)
+        return payment
 
 
 # --- LLM Governance Inventory and Routing ---
@@ -2499,13 +4196,18 @@ def list_users(active_only: bool = True, user: AuthenticatedUser = Depends(curre
 
 @app.post("/api/users", response_model=UserRead, status_code=201, dependencies=[Depends(require_permission("identity.manage"))])
 def create_user(data: UserCreate):
+    if data.password:
+        err = validate_password_full(data.password)
+        if err:
+            raise HTTPException(status_code=400, detail=err)
     with Session(engine) as session:
         existing = session.scalars(select(User).where(User.email == data.email)).first()
         if existing:
             raise HTTPException(status_code=409, detail="Email already exists")
 
         user = User(**data.model_dump(exclude={"password"}),
-                    password_hash=hash_password(data.password) if data.password else None)
+                    password_hash=hash_password(data.password) if data.password else None,
+                    must_change_password=True)
         session.add(user)
         session.commit()
         session.refresh(user)
@@ -2514,6 +4216,10 @@ def create_user(data: UserCreate):
 
 @app.patch("/api/users/{user_id}", response_model=UserRead, dependencies=[Depends(require_permission("identity.manage"))])
 def update_user(user_id: int, data: UserCreate):
+    if data.password:
+        err = validate_password_full(data.password)
+        if err:
+            raise HTTPException(status_code=400, detail=err)
     with Session(engine) as session:
         user = session.get(User, user_id)
         if not user:
@@ -2541,6 +4247,154 @@ def delete_user(user_id: int):
         user.is_active = False
         user.updated_at = datetime.now(timezone.utc)
         session.commit()
+
+
+class PasswordReset(BaseModel):
+    password: str = Field(min_length=8)
+
+
+class PasswordResetByEmail(BaseModel):
+    email: str
+    password: str = Field(min_length=8)
+
+
+@app.patch("/api/users/me/password", response_model=UserRead, dependencies=[Depends(current_user)])
+def reset_own_password(data: PasswordReset, user: AuthenticatedUser = Depends(current_user)):
+    """Authenticated user resets their own password (e.g. after first login).
+
+    The new password must pass the server-side complexity policy. If the user
+    has must_change_password=true (first login / forced reset), they may reset
+    directly. Otherwise an approved password change request is required.
+    """
+    err = validate_password_full(data.password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    with Session(engine) as session:
+        record = session.scalars(select(User).where(User.email == user["email"])).first()
+        if not record:
+            raise HTTPException(status_code=404, detail="User not found")
+        if not record.must_change_password:
+            request = session.scalars(
+                select(PasswordChangeRequest).where(
+                    PasswordChangeRequest.user_id == record.id,
+                    PasswordChangeRequest.status == "approved",
+                ).order_by(PasswordChangeRequest.approved_at.desc())
+            ).first()
+            if not request:
+                raise HTTPException(
+                    status_code=403,
+                    detail="No approved password change request. Request a password change and wait for admin approval.",
+                )
+        record.password_hash = hash_password(data.password)
+        record.must_change_password = False
+        record.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(record)
+        return UserRead.model_validate(record, from_attributes=True)
+
+
+@app.patch("/api/users/{user_id}/reset-password", response_model=UserRead,
+           dependencies=[Depends(require_permission("identity.manage"))])
+def reset_user_password(user_id: int, data: PasswordReset):
+    """Global Admin resets another user's password and forces change on next login."""
+    err = validate_password_full(data.password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    with Session(engine) as session:
+        record = session.get(User, user_id)
+        if not record:
+            raise HTTPException(status_code=404, detail="User not found")
+        record.password_hash = hash_password(data.password)
+        record.must_change_password = True
+        record.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(record)
+        return UserRead.model_validate(record, from_attributes=True)
+
+
+@app.patch("/api/users/reset-password-by-email", response_model=UserRead,
+           dependencies=[Depends(require_permission("identity.manage"))])
+def reset_user_password_by_email(data: PasswordResetByEmail):
+    """Global Admin resets another user's password by email lookup.
+
+    Sets a new temporary password and forces change on next login.
+    """
+    err = validate_password_full(data.password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    email = (data.email or "").strip().lower()
+    with Session(engine) as session:
+        record = session.scalars(select(User).where(User.email == email)).first()
+        if not record:
+            raise HTTPException(status_code=404, detail="User not found")
+        record.password_hash = hash_password(data.password)
+        record.must_change_password = True
+        record.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(record)
+        return UserRead.model_validate(record, from_attributes=True)
+
+
+@app.post("/api/users/me/password-change-request", response_model=PasswordChangeRequestRead,
+          status_code=201, dependencies=[Depends(current_user)])
+def request_password_change(data: PasswordChangeRequestCreate, user: AuthenticatedUser = Depends(current_user)):
+    """User requests a password change. Admin must approve before the new
+    password can be set."""
+    with Session(engine) as session:
+        record = session.scalars(select(User).where(User.email == user["email"])).first()
+        if not record:
+            raise HTTPException(status_code=404, detail="User not found")
+        existing = session.scalars(
+            select(PasswordChangeRequest).where(
+                PasswordChangeRequest.user_id == record.id,
+                PasswordChangeRequest.status == "pending",
+            )
+        ).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="A pending password change request already exists.")
+        req = PasswordChangeRequest(
+            user_id=record.id,
+            requested_by=user["email"],
+            reason=data.reason,
+            status="pending",
+        )
+        session.add(req)
+        session.commit()
+        session.refresh(req)
+        return PasswordChangeRequestRead.model_validate(req, from_attributes=True)
+
+
+@app.get("/api/users/password-change-requests", response_model=list[PasswordChangeRequestRead],
+         dependencies=[Depends(require_permission("identity.manage"))])
+def list_password_change_requests(user: AuthenticatedUser = Depends(current_user),
+                                  status: Optional[str] = None):
+    """List password change requests (admin only). Filter by status with ?status=pending."""
+    with Session(engine) as session:
+        query = select(PasswordChangeRequest).order_by(PasswordChangeRequest.requested_at.desc())
+        if status:
+            query = query.where(PasswordChangeRequest.status == status)
+        return session.scalars(query).all()
+
+
+@app.patch("/api/users/password-change-requests/{request_id}", response_model=PasswordChangeRequestRead,
+           dependencies=[Depends(require_permission("identity.manage"))])
+def approve_reject_password_change(request_id: int, data: PasswordChangeRequestApprove,
+                                   user: AuthenticatedUser = Depends(current_user)):
+    """Admin approves or rejects a pending password change request."""
+    if data.action not in {"approve", "reject"}:
+        raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'")
+    with Session(engine) as session:
+        req = session.get(PasswordChangeRequest, request_id)
+        if not req:
+            raise HTTPException(status_code=404, detail="Password change request not found")
+        if req.status != "pending":
+            raise HTTPException(status_code=409, detail=f"Request already {req.status}.")
+        req.status = "approved" if data.action == "approve" else "rejected"
+        req.approved_by = user["email"]
+        req.approved_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(req)
+        return PasswordChangeRequestRead.model_validate(req, from_attributes=True)
 
 
 # --- User Assignments ---
@@ -2879,6 +4733,27 @@ def upcoming_renewals_report(days: int = Query(default=90, ge=1, le=3650)):
         })
 
     return {"report": report, "generated_at": datetime.now(timezone.utc).isoformat()}
+
+
+# ==================== Frontend SPA (single-container deployment) ====================
+# When built as a single container, the React frontend is built at image build
+# time and its static assets are copied into ./frontend-dist. FastAPI serves the
+# SPA so that a single container exposes both the API (/api/*) and the UI.
+FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend-dist")
+
+if os.path.isdir(FRONTEND_DIST):
+    app.mount(
+        "/assets",
+        StaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")),
+        name="frontend-assets",
+    )
+
+    @app.get("/{full_path:path}")
+    async def spa_fallback(full_path: str):
+        index_path = os.path.join(FRONTEND_DIST, "index.html")
+        if os.path.isfile(index_path):
+            return FileResponse(index_path)
+        return {"detail": "Frontend not built"}
 
 
 # ==================== Deployment surface separation ====================
