@@ -1,0 +1,562 @@
+{
+  "checkedAt": "2026-12-12T15:03:45.148Z",
+  "base": "http://127.0.0.1:8000",
+  "openapiStatus": 200,
+  "operations": [
+    {
+      "route": "/api/health",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/auth/login",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/me",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/catalog",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/role-assignments",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/role-assignments",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/role-assignments/{assignment_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/access-control/audit",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/tenants",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/tenants",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/tenants/{tenant_id}/members",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/tenants/{tenant_id}/members/{membership_id}",
+      "method": "invalid-patch",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/access-control/tenants/{tenant_id}/members/{membership_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/partner/me/tenants",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/partner/tenants/{tenant_id}/summary",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/partner/tenants/{tenant_id}/members",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/partner/tenants/{tenant_id}/members/{membership_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/system/capabilities",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/inventory/assets",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/inventory/assets",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/inventory/assets/{asset_id}",
+      "method": "get",
+      "status": 404,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/governance/route",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vms/create",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vms/{name}/power",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vms/{name}/backups",
+      "method": "get",
+      "status": 503,
+      "check": "PASS",
+      "note": "Expected disabled integration response"
+    },
+    {
+      "route": "/api/vms/{name}/backup",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vms/{name}/restore",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/hosts",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/hosts",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/hosts/{host_id}",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/hosts/{host_id}",
+      "method": "invalid-patch",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/hosts/{host_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/hosts/{host_id}/sync",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/vms",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/vms",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}",
+      "method": "invalid-patch",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}/start",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}/stop",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}/restart",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}/snapshots",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/vms/{vm_id}/snapshots",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/snapshots/{snapshot_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/vm/metrics",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/metrics",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/vm/dashboard",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/models",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/sync",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/models/pull",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/platforms",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms/{platform_id}",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms/{platform_id}",
+      "method": "invalid-patch",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms/{platform_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/subscriptions",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/subscriptions",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/subscriptions/{sub_id}",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/subscriptions/{sub_id}",
+      "method": "invalid-patch",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/subscriptions/{sub_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/subscriptions/{sub_id}/usage",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/subscriptions/{sub_id}/usage",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms/{platform_id}/api-keys",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms/{platform_id}/api-keys",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/platforms/{platform_id}/api-keys/{key_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/users",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/users",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/users/{user_id}",
+      "method": "invalid-patch",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/users/{user_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/users/assignments",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/users/{user_id}/assignments",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/users/{user_id}/assignments",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/assignments/{assignment_id}",
+      "method": "delete",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/policies",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/policies",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/alerts",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/alerts/{alert_id}/acknowledge",
+      "method": "patch",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/backups",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/backups",
+      "method": "invalid-post",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/health",
+      "method": "get",
+      "status": 422,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/ollama/servers/{server_id}/health",
+      "method": "post",
+      "status": null,
+      "check": "NOT TESTED",
+      "reason": "Mutation has no required request body; skipped to avoid side effects"
+    },
+    {
+      "route": "/api/dashboard",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/reports/license-utilization",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/reports/usage-summary",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    },
+    {
+      "route": "/api/reports/upcoming-renewals",
+      "method": "get",
+      "status": 200,
+      "check": "PASS"
+    }
+  ]
+}

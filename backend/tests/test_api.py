@@ -102,7 +102,9 @@ def test_create_and_list_subscription():
 def test_ollama_server_crud():
     server = client.post("/api/ollama/servers", json={
         "name": "Local Ollama",
-        "url": f"http://localhost:{11434 + int(uuid.uuid4().hex[:4], 16) % 1000}",
+        # Wide port range: earlier test modules leave their own localhost rows
+        # in the shared database, and a collision now returns 409.
+        "url": f"http://localhost:{20000 + int(uuid.uuid4().hex[:6], 16) % 30000}",
         "description": "Local development server"
     })
     assert server.status_code == 201

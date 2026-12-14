@@ -1,0 +1,2756 @@
+{
+  "checkedAt": "2026-12-12T15:07:17.462Z",
+  "routes": [
+    {
+      "path": "/",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "Launch Dashboard →",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "View on GitHub",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "Ollama Support · MCP Ready",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Governance overview",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "LLM inventory",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Policy-aware routing",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "Launch Dashboard →",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "Star on GitHub",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "GitHub",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "Documentation",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "API Reference",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BODY",
+          "text": "Now with VM Management & MCP Integration\nGovern Your LLM Infrastructure Locally\n",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/dashboard",
+          "text": "Launch Dashboard →"
+        },
+        {
+          "href": "/ollama",
+          "text": "Ollama Online · MCP Ready"
+        },
+        {
+          "href": "/dashboard",
+          "text": "Launch Dashboard →"
+        },
+        {
+          "href": "/docs",
+          "text": "Documentation"
+        },
+        {
+          "href": "/api/docs",
+          "text": "API Reference"
+        }
+      ]
+    },
+    {
+      "path": "/login",
+      "focus": [
+        {
+          "tag": "BUTTON",
+          "text": "Internal admin",
+          "role": "tab",
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Partner",
+          "role": "tab",
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "text": "",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "text": "",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign in to Admin Console",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BODY",
+          "text": "🦙\nLLM Governance Console\n\nSign in to continue\n\nSign in\nInternal admin\nPartner\nE",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Internal admin",
+          "role": "tab",
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Partner",
+          "role": "tab",
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "text": "",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "text": "",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign in to Admin Console",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BODY",
+          "text": "🦙\nLLM Governance Console\n\nSign in to continue\n\nSign in\nInternal admin\nPartner\nE",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [
+        {
+          "index": 0,
+          "valid": false,
+          "fields": [
+            {
+              "type": "email",
+              "required": true,
+              "valid": false,
+              "message": "Please fill out this field.",
+              "label": "Email"
+            },
+            {
+              "type": "password",
+              "required": true,
+              "valid": false,
+              "message": "Please fill out this field.",
+              "label": "Password"
+            }
+          ]
+        }
+      ],
+      "links": []
+    },
+    {
+      "path": "/partner",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "Internal console (separate sign-in)",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign out",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "sign in with your partner account",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BODY",
+          "text": "Partner Console\nNo live membership\n\nExternal partner workspace. Access is bound ",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "Internal console (separate sign-in)",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign out",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "sign in with your partner account",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BODY",
+          "text": "Partner Console\nNo live membership\n\nExternal partner workspace. Access is bound ",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "Internal console (separate sign-in)",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign out",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "sign in with your partner account",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "BODY",
+          "text": "Partner Console\nNo live membership\n\nExternal partner workspace. Access is bound ",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/dashboard",
+          "text": "Internal console (separate sign-in)"
+        },
+        {
+          "href": "/login",
+          "text": "sign in with your partner account"
+        }
+      ]
+    },
+    {
+      "path": "/dashboard",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        },
+        {
+          "href": "/reports",
+          "text": "Reports"
+        },
+        {
+          "href": "/reports",
+          "text": "Usage report"
+        },
+        {
+          "href": "/vm",
+          "text": "Open VM management"
+        },
+        {
+          "href": "/ollama",
+          "text": "Manage servers"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "Subscriptions"
+        },
+        {
+          "href": "/reports",
+          "text": "Reports"
+        },
+        {
+          "href": "/vm",
+          "text": "VM management\nHosts and VM inventory"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "Subscriptions\nCosts, seats, renewals"
+        },
+        {
+          "href": "/users",
+          "text": "Users and access\nAssignments and seats"
+        },
+        {
+          "href": "/platforms",
+          "text": "Platforms\nLLM provider inventory"
+        },
+        {
+          "href": "/ollama",
+          "text": "Ollama servers\nModel discovery and health"
+        },
+        {
+          "href": "/api-keys",
+          "text": "API key inventory\nMetadata and scopes"
+        },
+        {
+          "href": "/reports",
+          "text": "Reports\nUsage and license reports"
+        }
+      ]
+    },
+    {
+      "path": "/ollama",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/platforms",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/subscriptions",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/users",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [
+        {
+          "index": 0,
+          "valid": true,
+          "fields": [
+            {
+              "type": "select-one",
+              "required": false,
+              "valid": true,
+              "message": "",
+              "label": ""
+            },
+            {
+              "type": "select-one",
+              "required": false,
+              "valid": true,
+              "message": "",
+              "label": ""
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "Add a subscription"
+        }
+      ]
+    },
+    {
+      "path": "/access-control",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [
+        {
+          "index": 0,
+          "valid": false,
+          "fields": [
+            {
+              "type": "email",
+              "required": true,
+              "valid": false,
+              "message": "Please fill out this field.",
+              "label": "Account email"
+            },
+            {
+              "type": "select-one",
+              "required": false,
+              "valid": true,
+              "message": "",
+              "label": ""
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/api-keys",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/reports",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/vm",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/settings",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    },
+    {
+      "path": "/feature-preview",
+      "focus": [
+        {
+          "tag": "A",
+          "text": "🦙\nLLM Governance",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📊\nDashboard",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nOllama Servers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "☁️\nPlatforms",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📋\nSubscriptions",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "👥\nUsers",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🛡️\nAccess & Roles",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🔑\nAPI Keys",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📈\nReports",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "🖥️\nVM Management",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "⚙️\nSettings",
+          "role": null,
+          "visible": true
+        },
+        {
+          "tag": "A",
+          "text": "📝\nFeature Preview",
+          "role": null,
+          "visible": true
+        }
+      ],
+      "forms": [],
+      "links": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ]
+    }
+  ],
+  "forms": [
+    {
+      "page": "/users",
+      "state": "empty-add-user",
+      "valid": false,
+      "fields": [
+        {
+          "required": true,
+          "valid": false,
+          "type": "text"
+        },
+        {
+          "required": true,
+          "valid": false,
+          "type": "email"
+        },
+        {
+          "required": false,
+          "valid": true,
+          "type": "text"
+        },
+        {
+          "required": true,
+          "valid": false,
+          "type": "password"
+        }
+      ],
+      "dialogRemained": true
+    },
+    {
+      "page": "/users",
+      "state": "invalid-email",
+      "valid": false,
+      "emailValid": false
+    }
+  ],
+  "settingsPersistence": {
+    "afterSave": "http://audit.invalid:11434",
+    "afterReload": "http://localhost:11434",
+    "persisted": false,
+    "expectedDefault": "http://localhost:11434"
+  },
+  "internalLinks": [
+    {
+      "from": "/",
+      "href": "/dashboard",
+      "text": "Launch Dashboard →",
+      "knownRoute": true
+    },
+    {
+      "from": "/",
+      "href": "/ollama",
+      "text": "Ollama Online · MCP Ready",
+      "knownRoute": true
+    },
+    {
+      "from": "/",
+      "href": "/dashboard",
+      "text": "Launch Dashboard →",
+      "knownRoute": true
+    },
+    {
+      "from": "/",
+      "href": "/docs",
+      "text": "Documentation",
+      "knownRoute": false
+    },
+    {
+      "from": "/partner",
+      "href": "/dashboard",
+      "text": "Internal console (separate sign-in)",
+      "knownRoute": true
+    },
+    {
+      "from": "/partner",
+      "href": "/login",
+      "text": "sign in with your partner account",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/reports",
+      "text": "Reports",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/reports",
+      "text": "Usage report",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/vm",
+      "text": "Open VM management",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/ollama",
+      "text": "Manage servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/subscriptions",
+      "text": "Subscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/reports",
+      "text": "Reports",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/vm",
+      "text": "VM management\nHosts and VM inventory",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/subscriptions",
+      "text": "Subscriptions\nCosts, seats, renewals",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/users",
+      "text": "Users and access\nAssignments and seats",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/platforms",
+      "text": "Platforms\nLLM provider inventory",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/ollama",
+      "text": "Ollama servers\nModel discovery and health",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/api-keys",
+      "text": "API key inventory\nMetadata and scopes",
+      "knownRoute": true
+    },
+    {
+      "from": "/dashboard",
+      "href": "/reports",
+      "text": "Reports\nUsage and license reports",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/ollama",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/platforms",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/subscriptions",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/users",
+      "href": "/subscriptions",
+      "text": "Add a subscription",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/access-control",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/api-keys",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/reports",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/vm",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/settings",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/",
+      "text": "🦙\nLLM Governance",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/dashboard",
+      "text": "📊\nDashboard",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/ollama",
+      "text": "🖥️\nOllama Servers",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/platforms",
+      "text": "☁️\nPlatforms",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/subscriptions",
+      "text": "📋\nSubscriptions",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/users",
+      "text": "👥\nUsers",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/access-control",
+      "text": "🛡️\nAccess & Roles",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/api-keys",
+      "text": "🔑\nAPI Keys",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/reports",
+      "text": "📈\nReports",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/vm",
+      "text": "🖥️\nVM Management",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/settings",
+      "text": "⚙️\nSettings",
+      "knownRoute": true
+    },
+    {
+      "from": "/feature-preview",
+      "href": "/feature-preview",
+      "text": "📝\nFeature Preview",
+      "knownRoute": true
+    }
+  ],
+  "outsideRequests": []
+}

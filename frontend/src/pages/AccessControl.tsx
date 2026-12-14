@@ -110,6 +110,10 @@ export function AccessControl() {
   const [memberMsg, setMemberMsg] = useState("");
   const [grantForm, setGrantForm] = useState({ subject: "", tier: "standard_admin" });
   const [grantMsg, setGrantMsg] = useState("");
+  const [resetForm, setResetForm] = useState({ email: "", password: "" });
+  const [resetMsg, setResetMsg] = useState("");
+  const [resetOk, setResetOk] = useState(false);
+  const [resetConfirm, setResetConfirm] = useState(false);
 
   const apiError = async (response: Response, fallback: string) => {
     const body = await response.json().catch(() => null);
@@ -137,6 +141,7 @@ export function AccessControl() {
 
   const canManageTenants = !!me && me.permissions.includes("tenant.manage");
   const canGrant = !!me && me.permissions.includes("access.grant");
+  const canResetPassword = !!me && me.permissions.includes("identity.manage");
 
   const handleCreateTenant = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -181,6 +186,34 @@ export function AccessControl() {
     setGrantMsg(`Granted ${grantForm.tier} to ${grantForm.subject.trim()}. It applies at their next sign-in.`);
     setGrantForm({ subject: "", tier: "standard_admin" });
     await refreshAssignments();
+  };
+
+  // Step 1: the form only asks for confirmation. Nothing changes yet.
+  const handleResetPassword = (event: React.FormEvent) => {
+    event.preventDefault();
+    setResetMsg("");
+    setResetOk(false);
+    setResetConfirm(true);
+  };
+
+  // Step 2: only the confirmed action sends the request.
+  const confirmResetPassword = async () => {
+    setResetConfirm(false);
+    const response = await fetch("/api/users/reset-password-by-email", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: resetForm.email.trim(), password: resetForm.password }),
+    }).catch(() => null);
+    if (!response) { setResetMsg("Could not reach the API."); return; }
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = body?.detail;
+      setResetMsg(typeof detail === "string" ? detail : Array.isArray(detail) && detail[0]?.msg ? String(detail[0].msg) : "Could not reset the password.");
+      return;
+    }
+    setResetOk(true);
+    setResetMsg(`Temporary password set for ${body?.email ?? resetForm.email.trim()}. The user must change it at next sign-in; existing sessions end.`);
+    setResetForm({ email: "", password: "" });
   };
 
   const handleRevokeRole = async (assignmentId: number) => {
@@ -325,6 +358,34 @@ export function AccessControl() {
                 <p className="text-sm text-muted-foreground">Your account does not hold the access.grant permission, so grants are read-only here.</p>
               )}
               {grantMsg && <p className="text-sm text-muted-foreground" role="status">{grantMsg}</p>}
+              {canResetPassword && (
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="text-sm font-medium">Reset a user password</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Sets a temporary password for the account email. The user must change it at next sign-in and existing sessions end.</p>
+                  <form onSubmit={handleResetPassword} className="mt-3 flex flex-wrap items-end gap-2">
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium" htmlFor="reset-email">Account email</label>
+                      <Input id="reset-email" type="email" autoComplete="off" value={resetForm.email} onChange={(e) => { setResetConfirm(false); setResetForm({ ...resetForm, email: e.target.value }); }} placeholder="user@company.com" required className="w-56" />
+                    </div>
+                    <div className="grid gap-1">
+                      <label className="text-xs font-medium" htmlFor="reset-new-password">Temporary password</label>
+                      <Input id="reset-new-password" type="password" autoComplete="new-password" value={resetForm.password} onChange={(e) => { setResetConfirm(false); setResetForm({ ...resetForm, password: e.target.value }); }} required minLength={12} className="w-56" />
+                    </div>
+                    <Button type="submit" variant="outline">Reset password</Button>
+                  </form>
+                  <p className="mt-2 text-xs text-muted-foreground">Use 12 or more characters with upper case, lower case, a digit and a symbol.</p>
+                  {resetConfirm && (
+                    <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" role="alertdialog">
+                      <p className="text-sm">Reset the password for <strong>{resetForm.email.trim()}</strong>? This forces a password change at next sign-in and ends the user&apos;s current sessions.</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button type="button" size="sm" onClick={confirmResetPassword}>Yes, reset password</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => setResetConfirm(false)}>Cancel</Button>
+                      </div>
+                    </div>
+                  )}
+                  {resetMsg && <p className={`mt-2 text-sm ${resetOk ? "text-emerald-700" : "text-red-600"}`} role="status">{resetMsg}</p>}
+                </div>
+              )}
               {assignments.length ? (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[560px] text-left text-sm">
@@ -345,11 +406,16 @@ export function AccessControl() {
                           <td className="py-3 pr-3">{assignment.scope_type}</td>
                           <td className="py-3 pr-3">{assignment.granted_by}</td>
                           <td className="py-3">
-                            {assignment.is_active && canGrant ? (
-                              <Button variant="outline" size="sm" onClick={() => handleRevokeRole(assignment.id)}>Revoke</Button>
-                            ) : (
-                              <Badge variant={assignment.is_active ? "secondary" : "outline"}>{assignment.is_active ? "Active" : "Revoked"}</Badge>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              {assignment.is_active && canGrant ? (
+                                <Button variant="outline" size="sm" onClick={() => handleRevokeRole(assignment.id)}>Revoke</Button>
+                              ) : (
+                                <Badge variant={assignment.is_active ? "secondary" : "outline"}>{assignment.is_active ? "Active" : "Revoked"}</Badge>
+                              )}
+                              {canResetPassword && (
+                                <Button variant="ghost" size="sm" onClick={() => { setResetMsg(""); setResetOk(false); setResetConfirm(false); setResetForm({ email: assignment.subject, password: "" }); }}>Reset password</Button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}

@@ -34,10 +34,14 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 import string
+import threading
+import time
+import urllib.request
 import time
 from typing import TypedDict
 
@@ -257,7 +261,14 @@ def identity_from_oidc_claims(claims: dict, audience: str = "internal") -> Authe
     email = str(email) if email else None
     if audience == "partner":
         return _identity(subject, "partner", None, "partner", PARTNER_PERMISSIONS, email=email)
-    presented = set(claims.get(OIDC_ROLES_CLAIM) or []) | set(claims.get("groups") or [])
+    def _as_names(value) -> set[str]:
+        if isinstance(value, str):
+            return {value}
+        if isinstance(value, (list, tuple, set)):
+            return {item for item in value if isinstance(item, str)}
+        return set()
+
+    presented = _as_names(claims.get(OIDC_ROLES_CLAIM)) | _as_names(claims.get("groups"))
     tier = "standard_user"
     for candidate in ROLE_PERMISSIONS:
         if candidate in presented and TIER_RANK[candidate] > TIER_RANK[tier]:
@@ -344,6 +355,8 @@ def verify_oidc_token(token: str) -> tuple[dict, str]:
     except (ValueError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Malformed OIDC token") from exc
+    if not isinstance(header, dict) or not isinstance(claims, dict):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed OIDC token")
     if header.get("alg") != "RS256":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="OIDC token alg not allowed")
@@ -379,6 +392,10 @@ def verify_oidc_token(token: str) -> tuple[dict, str]:
 LOGIN_PATH = "/api/auth/login"
 REGISTER_PATH = "/api/auth/register"
 ENROLL_PATH = "/api/auth/enroll"
+OTP_REQUEST_PATH = "/api/auth/otp-request"
+OTP_VERIFY_PATH = "/api/auth/otp-verify"
+PASSWORD_RESET_REQUEST_PATH = "/api/auth/password-reset-request"
+PASSWORD_RESET_CONFIRM_PATH = "/api/auth/password-reset-confirm"
 HEALTH_PATH = "/api/health"
 
 AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET", "")
@@ -387,8 +404,14 @@ AUTH_TOKEN_TTL_SECONDS = int(os.getenv("AUTH_TOKEN_TTL_SECONDS", "28800") or "28
 _PBKDF2_ITERATIONS = 390_000
 
 
+_EPHEMERAL_TOKEN_SECRET = secrets.token_urlsafe(48)
+
+
 def _token_secret() -> str:
-    return AUTH_TOKEN_SECRET or os.getenv("LLM_SECRET_KEY", "") or "local-development-token-secret"
+    # No hard-coded fallback: a publicly known signing key would let anyone
+    # forge login tokens. Without a configured secret, use a random
+    # per-process key (tokens then do not survive a restart).
+    return AUTH_TOKEN_SECRET or os.getenv("LLM_SECRET_KEY", "") or _EPHEMERAL_TOKEN_SECRET
 
 
 def hash_password(password: str) -> str:
@@ -408,6 +431,8 @@ def verify_password(password: str, stored: str | None) -> bool:
         if scheme != "pbkdf2_sha256":
             return False
         expected = base64.b64decode(digest_b64)
+        if not 1 <= int(iterations) <= 5_000_000:
+            return False
         candidate = hashlib.pbkdf2_hmac(
             "sha256", password.encode(), base64.b64decode(salt_b64), int(iterations)
         )
@@ -474,7 +499,21 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
 
-def issue_login_token(user: AuthenticatedUser) -> str:
+# Per-user token revocation. This module must not import the app, so the app
+# installs a resolver that maps an account email to its current token version
+# (or None when the account is unknown or inactive). A token whose ``tv`` claim
+# does not match is rejected, which is how a password reset, a role change or
+# an incident kills tokens that were already issued.
+_token_version_resolver = None
+
+
+def set_token_version_resolver(resolver) -> None:
+    """Install the callback used to check a login token's per-user version."""
+    global _token_version_resolver
+    _token_version_resolver = resolver
+
+
+def issue_login_token(user: AuthenticatedUser, token_version: int = 0) -> str:
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
     payload = {
@@ -483,6 +522,7 @@ def issue_login_token(user: AuthenticatedUser) -> str:
         "role": user["role"],
         "tier": user.get("tier"),
         "aud": user["audience"],
+        "tv": int(token_version),
         "iat": now,
         "exp": now + AUTH_TOKEN_TTL_SECONDS,
     }
@@ -502,11 +542,23 @@ def verify_login_token(token: str) -> AuthenticatedUser | None:
             return None
         signing_input = f"{header_b64}.{payload_b64}"
         expected = hmac.new(_token_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
-        if not hmac.compare_digest(expected, _b64url_decode(signature_b64)):
+        provided = _b64url_decode(signature_b64)
+        # Require canonical Base64URL to reject alternate final characters that
+        # decode to the same bytes due to unused padding bits.
+        if _b64url_encode(provided) != signature_b64 or not hmac.compare_digest(expected, provided):
             return None
         payload = json.loads(_b64url_decode(payload_b64))
+        # Pre-auth (OTP step) tokens are signed with the same key and must
+        # never be accepted as a full login token.
+        if payload.get("type") == "pre_auth":
+            return None
         if int(payload.get("exp", 0)) < int(time.time()) - 30:
             return None
+        if _token_version_resolver is not None:
+            presented = payload.get("tv")
+            current = _token_version_resolver(payload.get("email") or payload.get("sub"))
+            if not isinstance(presented, int) or presented != current:
+                return None
         audience = payload.get("aud")
         tier = payload.get("tier")
         if audience == "partner":
@@ -524,6 +576,61 @@ def verify_login_token(token: str) -> AuthenticatedUser | None:
         return None
 
 
+logger = logging.getLogger("app.security")
+SECURITY_ALERT_WEBHOOK_URL = os.getenv("SECURITY_ALERT_WEBHOOK_URL", "").strip()
+SECURITY_ALERT_MIN_INTERVAL_SECONDS = int(os.getenv("SECURITY_ALERT_MIN_INTERVAL_SECONDS", "60"))
+
+_alert_lock = threading.Lock()
+_last_alert_at: dict[str, float] = {}
+
+
+def security_alert(event: str, detail: str, request: Request | None = None) -> None:
+    """Report a rejected or throttled request.
+
+    Always writes one WARNING line, so a log pipeline can raise an alert on
+    repeated 401/403/429 responses. When ``SECURITY_ALERT_WEBHOOK_URL`` is
+    set, it also POSTs a small JSON body to that URL, at most once per
+    event/detail pair per ``SECURITY_ALERT_MIN_INTERVAL_SECONDS`` so a burst
+    of guesses cannot flood the receiver. Delivery is best effort and never
+    blocks the request.
+    """
+    client = "unknown"
+    path = "-"
+    if request is not None:
+        client = getattr(getattr(request, "client", None), "host", "unknown") or "unknown"
+        path = request.url.path
+    logger.warning(
+        "security_alert event=%s detail=%s path=%s client=%s", event, detail, path, client
+    )
+    if not SECURITY_ALERT_WEBHOOK_URL:
+        return
+    key = f"{event}|{detail}"
+    now = time.monotonic()
+    with _alert_lock:
+        if len(_last_alert_at) > 1000:
+            _last_alert_at.clear()
+        if now - _last_alert_at.get(key, 0.0) < SECURITY_ALERT_MIN_INTERVAL_SECONDS:
+            return
+        _last_alert_at[key] = now
+    payload = json.dumps(
+        {"event": event, "detail": detail, "path": path, "client": client}
+    ).encode()
+
+    def _post() -> None:
+        try:
+            request_obj = urllib.request.Request(
+                SECURITY_ALERT_WEBHOOK_URL,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(request_obj, timeout=5).close()
+        except Exception:
+            logger.warning("security_alert webhook delivery failed event=%s", event)
+
+    threading.Thread(target=_post, daemon=True).start()
+
+
 def _is_public_path(request: Request | None) -> bool:
     if request is None:
         return False
@@ -535,7 +642,10 @@ def _is_public_path(request: Request | None) -> bool:
     # as explicit public exceptions.
     if not path.startswith("/api/"):
         return True
-    return path in (LOGIN_PATH, REGISTER_PATH, ENROLL_PATH, HEALTH_PATH)
+    return path in (
+        LOGIN_PATH, REGISTER_PATH, ENROLL_PATH, OTP_REQUEST_PATH, OTP_VERIFY_PATH,
+        PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_CONFIRM_PATH, HEALTH_PATH,
+    )
 
 
 def current_user(
@@ -543,6 +653,8 @@ def current_user(
     request: Request = None,  # type: ignore[assignment]
 ) -> AuthenticatedUser:
     if not AUTH_ENABLED:
+        if request is not None:
+            request.state.actor = "local-development"
         return _identity("local-development", "admin", "global_admin", "internal",
                          ROLE_PERMISSIONS["global_admin"])
     if _is_public_path(request):
@@ -552,30 +664,44 @@ def current_user(
         # never used for access.
         return _identity("anonymous", "anonymous", None, "internal", [])
     if credentials is None:
+        security_alert("auth", "missing_bearer", request)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bearer authentication required")
 
     token = credentials.credentials
+
+    def _granted(identity: AuthenticatedUser) -> AuthenticatedUser:
+        # Remember the caller for the central request audit (main.py).
+        if request is not None:
+            request.state.actor = identity.get("subject")
+        return identity
+
     # Legacy tokens first: existing deployments keep working unchanged.
     if ADMIN_AUTH_TOKEN and hmac.compare_digest(token, ADMIN_AUTH_TOKEN):
-        return _identity("admin-token", "admin", "global_admin", "internal",
-                         ROLE_PERMISSIONS["global_admin"])
+        return _granted(_identity("admin-token", "admin", "global_admin", "internal",
+                                  ROLE_PERMISSIONS["global_admin"]))
     if VIEWER_AUTH_TOKEN and hmac.compare_digest(token, VIEWER_AUTH_TOKEN):
-        return _identity("viewer-token", "viewer", "standard_user", "internal",
-                         ROLE_PERMISSIONS["standard_user"])
+        return _granted(_identity("viewer-token", "viewer", "standard_user", "internal",
+                                  ROLE_PERMISSIONS["standard_user"]))
     for tier, subject in TIER_TOKENS:
         configured = _tier_token(tier)
         if configured and hmac.compare_digest(token, configured):
-            return _identity(subject, tier, tier, "internal", ROLE_PERMISSIONS[tier])
+            return _granted(_identity(subject, tier, tier, "internal", ROLE_PERMISSIONS[tier]))
     if PARTNER_AUTH_TOKEN and hmac.compare_digest(token, PARTNER_AUTH_TOKEN):
         # Partner permissions are resolved per-tenant-membership in handlers;
         # the token alone only establishes the partner audience.
-        return _identity("partner-token", "partner", None, "partner", list(PARTNER_PERMISSIONS))
+        return _granted(_identity("partner-token", "partner", None, "partner", list(PARTNER_PERMISSIONS)))
     login_user = verify_login_token(token)
     if login_user is not None:
+        if request is not None:
+            request.state.actor = login_user.get("subject")
         return login_user
     if token.count(".") == 2 and _oidc_configured():
         claims, audience = verify_oidc_token(token)
-        return identity_from_oidc_claims(claims, audience)
+        identity = identity_from_oidc_claims(claims, audience)
+        if request is not None:
+            request.state.actor = identity.get("subject")
+        return identity
+    security_alert("auth", "invalid_bearer", request)
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token")
 
 
@@ -719,7 +845,10 @@ def verify_pre_auth_token(token: str) -> dict | None:
             return None
         signing_input = f"{header_b64}.{payload_b64}"
         expected = hmac.new(_token_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
-        if not hmac.compare_digest(expected, _b64url_decode(signature_b64)):
+        provided = _b64url_decode(signature_b64)
+        # Reject alternate Base64URL encodings that differ textually but decode
+        # to the same signature bytes through unused padding bits.
+        if _b64url_encode(provided) != signature_b64 or not hmac.compare_digest(expected, provided):
             return None
         payload = json.loads(_b64url_decode(payload_b64))
         if payload.get("type") != "pre_auth":

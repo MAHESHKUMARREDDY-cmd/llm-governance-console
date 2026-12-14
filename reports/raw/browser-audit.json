@@ -1,0 +1,1571 @@
+{
+  "startedAt": "2026-12-12T15:00:28.873Z",
+  "base": "http://127.0.0.1:5173",
+  "routes": [
+    {
+      "path": "/",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Govern Your LLM Infrastructure Locally",
+      "buttons": [
+        {
+          "text": "Governance overview",
+          "disabled": false
+        },
+        {
+          "text": "LLM inventory",
+          "disabled": false
+        },
+        {
+          "text": "Policy-aware routing",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/dashboard",
+          "text": "Launch Dashboard →"
+        },
+        {
+          "href": "/ollama",
+          "text": "Ollama Online · MCP Ready"
+        },
+        {
+          "href": "/dashboard",
+          "text": "Launch Dashboard →"
+        },
+        {
+          "href": "/docs",
+          "text": "Documentation"
+        },
+        {
+          "href": "/api/docs",
+          "text": "API Reference"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 40,
+            "sample": [
+              [
+                ".sm\\:text-xl"
+              ],
+              [
+                ".hover\\:bg-primary\\/90.h-11[href$=\"dashboard\"]"
+              ],
+              [
+                ".text-green-600.inline-flex:nth-child(1)"
+              ]
+            ]
+          }
+        ],
+        "passes": 21
+      },
+      "screenshots": [
+        "screenshots/home-375.png",
+        "screenshots/home-768.png",
+        "screenshots/home-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/login",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "LLM Governance Console",
+      "buttons": [
+        {
+          "text": "Internal admin",
+          "disabled": false
+        },
+        {
+          "text": "Partner",
+          "disabled": false
+        },
+        {
+          "text": "Sign in to Admin Console",
+          "disabled": false
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "type": "email",
+              "name": "",
+              "required": true,
+              "label": "Email"
+            },
+            {
+              "type": "password",
+              "name": "",
+              "required": true,
+              "label": "Password"
+            }
+          ]
+        }
+      ],
+      "localLinks": [],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 16,
+            "sample": [
+              [
+                ".mt-1"
+              ],
+              [
+                ".hover\\:text-foreground"
+              ],
+              [
+                ".inline-flex"
+              ]
+            ]
+          }
+        ],
+        "passes": 24
+      },
+      "screenshots": [
+        "screenshots/login-375.png",
+        "screenshots/login-768.png",
+        "screenshots/login-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/partner",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Partner Console",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/dashboard",
+          "text": "Internal console (separate sign-in)"
+        },
+        {
+          "href": "/login",
+          "text": "sign in with your partner account"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 5,
+            "sample": [
+              [
+                ".mt-2"
+              ],
+              [
+                "a[href$=\"dashboard\"]"
+              ],
+              [
+                ".flex-col > .text-sm"
+              ]
+            ]
+          }
+        ],
+        "passes": 21
+      },
+      "screenshots": [
+        "screenshots/partner-375.png",
+        "screenshots/partner-768.png",
+        "screenshots/partner-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/dashboard",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Operations Dashboard",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Export CSV",
+          "disabled": false
+        },
+        {
+          "text": "Refresh",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        },
+        {
+          "href": "/reports",
+          "text": "Reports"
+        },
+        {
+          "href": "/reports",
+          "text": "Usage report"
+        },
+        {
+          "href": "/vm",
+          "text": "Open VM management"
+        },
+        {
+          "href": "/ollama",
+          "text": "Manage servers"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "Subscriptions"
+        },
+        {
+          "href": "/reports",
+          "text": "Reports"
+        },
+        {
+          "href": "/vm",
+          "text": "VM management\nHosts and VM inventory"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "Subscriptions\nCosts, seats, renewals"
+        },
+        {
+          "href": "/users",
+          "text": "Users and access\nAssignments and seats"
+        },
+        {
+          "href": "/platforms",
+          "text": "Platforms\nLLM provider inventory"
+        },
+        {
+          "href": "/ollama",
+          "text": "Ollama servers\nModel discovery and health"
+        },
+        {
+          "href": "/api-keys",
+          "text": "API key inventory\nMetadata and scopes"
+        },
+        {
+          "href": "/reports",
+          "text": "Reports\nUsage and license reports"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 47,
+            "sample": [
+              [
+                ".active > span:nth-child(2)"
+              ],
+              [
+                ".nav-item[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                ".nav-item[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 23
+      },
+      "screenshots": [
+        "screenshots/dashboard-375.png",
+        "screenshots/dashboard-768.png",
+        "screenshots/dashboard-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/ollama",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Ollama Servers",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Add Server",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 26,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                ".active > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 23
+      },
+      "screenshots": [
+        "screenshots/ollama-375.png",
+        "screenshots/ollama-768.png",
+        "screenshots/ollama-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/platforms",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "LLM Platforms",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Add Platform",
+          "disabled": false
+        },
+        {
+          "text": "Add Your First Platform",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 16,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                ".active > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 21
+      },
+      "screenshots": [
+        "screenshots/platforms-375.png",
+        "screenshots/platforms-768.png",
+        "screenshots/platforms-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/subscriptions",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Subscriptions",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Add Subscription",
+          "disabled": false
+        },
+        {
+          "text": "Add Your First Subscription",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 25,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 22
+      },
+      "screenshots": [
+        "screenshots/subscriptions-375.png",
+        "screenshots/subscriptions-768.png",
+        "screenshots/subscriptions-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/users",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "User Management",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Add User",
+          "disabled": false
+        },
+        {
+          "text": "Add Your First User",
+          "disabled": false
+        },
+        {
+          "text": "Select user",
+          "disabled": false
+        },
+        {
+          "text": "Select subscription",
+          "disabled": false
+        },
+        {
+          "text": "Assign Subscription",
+          "disabled": true
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "type": "select-one",
+              "name": "",
+              "required": false,
+              "label": ""
+            },
+            {
+              "type": "select-one",
+              "name": "",
+              "required": false,
+              "label": ""
+            }
+          ]
+        }
+      ],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "Add a subscription"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "button-name",
+            "impact": "critical",
+            "description": "Ensure buttons have discernible text",
+            "nodes": 2,
+            "sample": [
+              [
+                ".grid.gap-2:nth-child(1) > .bg-background.placeholder\\:text-muted-foreground.focus\\:outline-none"
+              ],
+              [
+                ".grid.gap-2:nth-child(2) > .bg-background.placeholder\\:text-muted-foreground.focus\\:outline-none"
+              ]
+            ]
+          },
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 20,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 23
+      },
+      "screenshots": [
+        "screenshots/users-375.png",
+        "screenshots/users-768.png",
+        "screenshots/users-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/access-control",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Access & Roles",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Internal access",
+          "disabled": false
+        },
+        {
+          "text": "Partner console",
+          "disabled": false
+        },
+        {
+          "text": "Tenant admin",
+          "disabled": false
+        },
+        {
+          "text": "Standard Admin",
+          "disabled": false
+        },
+        {
+          "text": "Grant role",
+          "disabled": false
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "type": "email",
+              "name": "",
+              "required": true,
+              "label": "Account email"
+            },
+            {
+              "type": "select-one",
+              "name": "",
+              "required": false,
+              "label": ""
+            }
+          ]
+        }
+      ],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "button-name",
+            "impact": "critical",
+            "description": "Ensure buttons have discernible text",
+            "nodes": 1,
+            "sample": [
+              [
+                ".\\[\\&\\>span\\]\\:line-clamp-1"
+              ]
+            ]
+          },
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 45,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 29
+      },
+      "screenshots": [
+        "screenshots/access-control-375.png",
+        "screenshots/access-control-768.png",
+        "screenshots/access-control-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/api-keys",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "API Keys",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 16,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 21
+      },
+      "screenshots": [
+        "screenshots/api-keys-375.png",
+        "screenshots/api-keys-768.png",
+        "screenshots/api-keys-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/reports",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Reports & Analytics",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Export All",
+          "disabled": false
+        },
+        {
+          "text": "License Utilization",
+          "disabled": false
+        },
+        {
+          "text": "Usage Summary",
+          "disabled": false
+        },
+        {
+          "text": "Upcoming Renewals",
+          "disabled": false
+        },
+        {
+          "text": "Export CSV",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 18,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 25
+      },
+      "screenshots": [
+        "screenshots/reports-375.png",
+        "screenshots/reports-768.png",
+        "screenshots/reports-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/vm",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "VM Management",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Clone & start",
+          "disabled": false
+        },
+        {
+          "text": "start",
+          "disabled": false
+        },
+        {
+          "text": "shutdown",
+          "disabled": false
+        },
+        {
+          "text": "force-stop",
+          "disabled": false
+        },
+        {
+          "text": "reboot",
+          "disabled": false
+        },
+        {
+          "text": "List backups",
+          "disabled": false
+        },
+        {
+          "text": "Create backup",
+          "disabled": false
+        },
+        {
+          "text": "Restore snapshot",
+          "disabled": false
+        },
+        {
+          "text": "Add Host",
+          "disabled": false
+        },
+        {
+          "text": "Add VM",
+          "disabled": false
+        },
+        {
+          "text": "Overview",
+          "disabled": false
+        },
+        {
+          "text": "Hosts (0)",
+          "disabled": false
+        },
+        {
+          "text": "VMs (0)",
+          "disabled": false
+        },
+        {
+          "text": "Metrics",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 29,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 27
+      },
+      "screenshots": [
+        "screenshots/vm-375.png",
+        "screenshots/vm-768.png",
+        "screenshots/vm-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/settings",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Settings",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Save General Settings",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "Save Notification Settings",
+          "disabled": false
+        },
+        {
+          "text": "Save Integration Settings",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "Save Security Settings",
+          "disabled": false
+        },
+        {
+          "text": "Backup Database",
+          "disabled": false
+        },
+        {
+          "text": "Run Migrations",
+          "disabled": false
+        },
+        {
+          "text": "Reset Database",
+          "disabled": false
+        },
+        {
+          "text": "Reset All Data",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "button-name",
+            "impact": "critical",
+            "description": "Ensure buttons have discernible text",
+            "nodes": 4,
+            "sample": [
+              [
+                ".justify-between.items-center.flex:nth-child(1) > .peer.h-6[data-state=\"checked\"]"
+              ],
+              [
+                ".justify-between.items-center.flex:nth-child(3) > .peer.h-6[data-state=\"checked\"]"
+              ],
+              [
+                ".justify-between.items-center.flex:nth-child(5) > .peer.h-6.w-11"
+              ]
+            ]
+          },
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 28,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 24
+      },
+      "screenshots": [
+        "screenshots/settings-375.png",
+        "screenshots/settings-768.png",
+        "screenshots/settings-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    {
+      "path": "/feature-preview",
+      "status": 200,
+      "title": "LLM Governance Console",
+      "heading": "Document to Features",
+      "buttons": [
+        {
+          "text": "Sign out",
+          "disabled": false
+        },
+        {
+          "text": "Restore project brief example",
+          "disabled": false
+        }
+      ],
+      "forms": [],
+      "localLinks": [
+        {
+          "href": "/",
+          "text": "🦙\nLLM Governance"
+        },
+        {
+          "href": "/dashboard",
+          "text": "📊\nDashboard"
+        },
+        {
+          "href": "/ollama",
+          "text": "🖥️\nOllama Servers"
+        },
+        {
+          "href": "/platforms",
+          "text": "☁️\nPlatforms"
+        },
+        {
+          "href": "/subscriptions",
+          "text": "📋\nSubscriptions"
+        },
+        {
+          "href": "/users",
+          "text": "👥\nUsers"
+        },
+        {
+          "href": "/access-control",
+          "text": "🛡️\nAccess & Roles"
+        },
+        {
+          "href": "/api-keys",
+          "text": "🔑\nAPI Keys"
+        },
+        {
+          "href": "/reports",
+          "text": "📈\nReports"
+        },
+        {
+          "href": "/vm",
+          "text": "🖥️\nVM Management"
+        },
+        {
+          "href": "/settings",
+          "text": "⚙️\nSettings"
+        },
+        {
+          "href": "/feature-preview",
+          "text": "📝\nFeature Preview"
+        }
+      ],
+      "axe": {
+        "violations": [
+          {
+            "id": "color-contrast",
+            "impact": "serious",
+            "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+            "nodes": 24,
+            "sample": [
+              [
+                "a[href$=\"dashboard\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"ollama\"] > span:nth-child(2)"
+              ],
+              [
+                "a[href$=\"platforms\"] > span:nth-child(2)"
+              ]
+            ]
+          }
+        ],
+        "passes": 23
+      },
+      "screenshots": [
+        "screenshots/feature-preview-375.png",
+        "screenshots/feature-preview-768.png",
+        "screenshots/feature-preview-1440.png"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    }
+  ],
+  "errors": [],
+  "outsideRequests": [],
+  "finishedAt": "2026-12-12T15:01:14.962Z"
+}

@@ -1,0 +1,21 @@
+{
+  "checkedAt": "2026-12-12T15:03:44.725Z",
+  "base": "http://127.0.0.1:8000",
+  "normalStatus": 200,
+  "headers": {
+    "content-security-policy": null,
+    "strict-transport-security": null,
+    "x-content-type-options": null,
+    "x-frame-options": null,
+    "referrer-policy": null,
+    "permissions-policy": null,
+    "server": "uvicorn",
+    "x-powered-by": null
+  },
+  "cors": {
+    "untrustedStatus": 400,
+    "untrustedAllowOrigin": null,
+    "trustedStatus": 200,
+    "trustedAllowOrigin": "http://127.0.0.1:5173"
+  }
+}

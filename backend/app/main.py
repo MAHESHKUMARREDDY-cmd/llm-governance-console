@@ -1,25 +1,40 @@
 import os
 import ipaddress
-from datetime import datetime, date, timezone
+import json
+import logging
+import re
+import time
+import hashlib
+import hmac
+import asyncio
+from datetime import datetime, date, timezone, timedelta
 from enum import Enum as PyEnum
 from typing import Optional, List
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from sqlalchemy import Column, Float, Integer, String, Date, DateTime, UniqueConstraint, create_engine, inspect, select, text, ForeignKey, Enum, Text, Boolean, JSON, and_, or_
+from sqlalchemy import Column, Float, Integer, String, Date, DateTime, UniqueConstraint, create_engine, func, inspect, select, text, ForeignKey, Enum, Text, Boolean, JSON, and_, or_
 from sqlalchemy.orm import DeclarativeBase, Session, relationship
 from urllib.parse import urlparse
 from cryptography.fernet import Fernet, InvalidToken
 
+try:
+    import redis as _redis
+    _REDIS_AVAILABLE = True
+except ImportError:
+    _REDIS_AVAILABLE = False
+
+from . import security as _security
 from .libvirt import LibvirtDisabled, LibvirtError, libvirt_service, validate_name
 from .security import (
     INTERNAL_PERMISSIONS,
     PARTNER_PERMISSIONS,
     PARTNER_ROLE_PERMISSIONS,
+    PASSWORD_HISTORY_COUNT,
     ROLE_PERMISSIONS,
     TIER_RANK,
     AuthenticatedUser,
@@ -37,7 +52,14 @@ from .security import (
     require_permission,
     validate_password_full,
     verify_password,
+    generate_otp,
+    verify_login_token,
+    _token_secret,
+    security_alert,
 )
+from .email import send_email
+
+logger = logging.getLogger("app.api")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./llm_governance.db")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
@@ -45,6 +67,10 @@ MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "").rstrip("/")
 TELEMETRY_ENABLED = os.getenv("LLM_TELEMETRY_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
 SECRET_KEY = os.getenv("LLM_SECRET_KEY", "")
 _fernet = Fernet(SECRET_KEY.encode()) if SECRET_KEY else None
+# Rotation: after replacing LLM_SECRET_KEY, move the old key here so rows
+# written with it keep decrypting. New writes always use the current key.
+PREVIOUS_SECRET_KEY = os.getenv("LLM_SECRET_KEY_PREVIOUS", "")
+_previous_fernet = Fernet(PREVIOUS_SECRET_KEY.encode()) if PREVIOUS_SECRET_KEY else None
 
 
 def encrypt_secret(value: str) -> str:
@@ -53,13 +79,63 @@ def encrypt_secret(value: str) -> str:
     return _fernet.encrypt(value.encode()).decode()
 
 
+def _hash_api_key(secret: str) -> str:
+    """One-way keyed digest of an API-key secret (HMAC-SHA256)."""
+    return hmac.new(_token_secret().encode(), secret.encode(), hashlib.sha256).hexdigest()
+
+
 def decrypt_secret(value: str) -> str:
-    if _fernet is None:
+    if _fernet is None and _previous_fernet is None:
         raise RuntimeError("LLM_SECRET_KEY must be configured before reading secrets")
-    try:
-        return _fernet.decrypt(value.encode()).decode()
-    except InvalidToken as exc:
-        raise RuntimeError("Stored secret cannot be decrypted") from exc
+    for fernet in (_fernet, _previous_fernet):
+        if fernet is None:
+            continue
+        try:
+            return fernet.decrypt(value.encode()).decode()
+        except InvalidToken:
+            continue
+    raise RuntimeError("Stored secret cannot be decrypted")
+
+# Known-bad signing secrets: values that shipped in old compose files, examples
+# and docs. A deployment that still uses one has a publicly known key.
+_WEAK_TOKEN_SECRETS = {
+    "dev-secret-key-for-local-development-only", "changeme", "change-me",
+    "secret", "password", "test", "development",
+}
+
+
+def _check_production_secrets() -> None:
+    """Refuse to start a real deployment without usable secrets.
+
+    With ``AUTH_ENABLED=true`` every login token is signed with
+    ``AUTH_TOKEN_SECRET`` (or ``LLM_SECRET_KEY``). Without one the app would
+    sign with a random per-process key, and a copied default would let anyone
+    forge tokens. A missing or weak value stops the process instead of starting
+    a deployment with known credentials.
+    """
+    if not _security.AUTH_ENABLED:
+        return  # local development: authentication is bypassed on purpose
+
+    token_secret = (os.getenv("AUTH_TOKEN_SECRET", "") or os.getenv("LLM_SECRET_KEY", "")).strip()
+    if not token_secret:
+        raise RuntimeError(
+            "AUTH_TOKEN_SECRET is not set. Provide a random value of at least 32 characters "
+            "(python -c \"import secrets; print(secrets.token_urlsafe(48))\"); "
+            "set AUTH_ENABLED=false only for local development."
+        )
+    if len(token_secret) < 32 or token_secret.lower() in _WEAK_TOKEN_SECRETS:
+        raise RuntimeError(
+            "AUTH_TOKEN_SECRET is too weak: use at least 32 characters and not a default value."
+        )
+
+    bootstrap_password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "").strip()
+    if bootstrap_password:
+        problem = validate_password_full(bootstrap_password)
+        if problem:
+            raise RuntimeError(f"BOOTSTRAP_ADMIN_PASSWORD does not meet the policy: {problem}")
+
+
+_check_production_secrets()
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
 
@@ -234,10 +310,15 @@ class User(Base):
     # or the login bootstrap/seed below. Never serialized (UserRead has no
     # such field); NULL means password login is disabled for this account.
     password_hash = Column(String, nullable=True)
+    # JSON list of earlier PBKDF2 hashes, newest first, for reuse checks.
+    password_history = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     must_change_password = Column(Boolean, default=True, nullable=False)
     is_first_login = Column(Boolean, default=True, nullable=False)
     email_verified = Column(Boolean, default=False, nullable=False)
+    # Bumped whenever existing login tokens must stop working (password reset,
+    # role change, incident response). Tokens carry the value as ``tv``.
+    token_version = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -309,6 +390,22 @@ class EmailVerification(Base):
     verification_method = Column(String(30), nullable=True)
     last_otp_sent = Column(DateTime, nullable=True)
     otp_send_count = Column(Integer, default=0, nullable=False)
+
+
+class PendingRegistration(Base):
+    """Holds registration data pending email OTP verification.
+
+    Created when a user submits the registration form; deleted once the
+    OTP is verified and the user account is created.
+    """
+
+    __tablename__ = "pending_registrations"
+
+    email = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    password_hash = Column(String, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    expires_at = Column(DateTime, nullable=False)
 
 
 class GovernancePolicy(Base):
@@ -834,10 +931,11 @@ def _ensure_additive_columns() -> None:
 
     create_all never alters existing tables, so columns added after a
     database was first created are appended explicitly. Safe to run on
-    every startup. New tables (otp_codes, email_verifications,
+    every startup.     New tables (otp_codes, email_verifications,
     organizations, environments, modules, resources, roles,
     permission_catalog, role_permissions, user_role_assignments,
-    billing_profiles, billing_approvals, invoices, payments) are created
+    billing_profiles, billing_approvals, invoices, payments,
+    pending_registrations) are created
     by Base.metadata.create_all() above.
     """
     columns = {column["name"] for column in inspect(engine).get_columns("users")}
@@ -853,6 +951,12 @@ def _ensure_additive_columns() -> None:
     if "must_change_password" not in columns:
         with engine.begin() as connection:
             connection.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN DEFAULT 1 NOT NULL"))
+    if "token_version" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0 NOT NULL"))
+    if "password_history" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN password_history TEXT"))
 
 
 # ---------------------------------------------------------------------------
@@ -1154,11 +1258,77 @@ def validate_grant_constraints(
 
 
 def _find_user_by_email(session: Session, email: str) -> User | None:
+    """Case-insensitive lookup pushed down to SQL.
+
+    The previous version loaded every user row and compared in Python, so each
+    sign-in/registration cost O(users) memory and time. That is a cheap denial
+    of service for an unauthenticated caller on a large tenant.
+    """
     normalized = (email or "").strip().lower()
-    for record in session.scalars(select(User)).all():
-        if record.email.strip().lower() == normalized:
-            return record
-    return None
+    if not normalized:
+        return None
+    return session.scalars(select(User).where(func.lower(User.email) == normalized)).first()
+
+
+def _token_version_for(email: str | None) -> int | None:
+    """Current token version for an account, or None when its tokens are dead.
+
+    Called by ``security.verify_login_token`` for every request that presents a
+    login token. Unknown, inactive and missing accounts return None, which
+    rejects the token. Old tokens carry no ``tv`` claim and are rejected too.
+    """
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return None
+    with Session(engine) as session:
+        record = session.scalars(
+            select(User).where(func.lower(User.email) == normalized)
+        ).first()
+        if record is None or not record.is_active:
+            return None
+        return int(record.token_version or 0)
+
+
+def _revoke_user_tokens(session: Session, user: User) -> None:
+    """Make every login token already issued for this account unusable."""
+    user.token_version = int(user.token_version or 0) + 1
+    user.updated_at = datetime.now(timezone.utc)
+
+
+def _password_history(user: User) -> list[str]:
+    """Earlier password hashes for this account, newest first."""
+    try:
+        history = json.loads(user.password_history or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(history, list):
+        return []
+    return [entry for entry in history if isinstance(entry, str)]
+
+
+def _password_reused(user: User, new_password: str) -> bool:
+    """True when the new password is the current one or one of the last N."""
+    candidates = ([user.password_hash] if user.password_hash else []) + _password_history(user)
+    return any(verify_password(new_password, stored) for stored in candidates)
+
+
+def _set_user_password(user: User, new_password: str) -> None:
+    """Store a new password hash and remember the old one.
+
+    ``PASSWORD_HISTORY_COUNT`` was configured but unused, so a user could
+    cycle back to a compromised password at once. Refuse reuse of the current
+    password and of the last N stored hashes, then keep at most N old hashes.
+    """
+    if _password_reused(user, new_password):
+        raise HTTPException(
+            status_code=400,
+            detail="Password was used recently. Choose a different password.",
+        )
+    history = _password_history(user)
+    if user.password_hash:
+        history = [user.password_hash] + history
+    user.password_hash = hash_password(new_password)
+    user.password_history = json.dumps(history[: max(PASSWORD_HISTORY_COUNT, 0)])
 
 
 def _ensure_local_user(session: Session, *, email: str, name: str, password: str,
@@ -1222,13 +1392,21 @@ def request_otp(session: Session, email: str, purpose: str) -> dict:
     now = datetime.now(timezone.utc)
     if verification:
         if verification.last_otp_sent:
-            elapsed = (now - verification.last_otp_sent).total_seconds()
+            last_sent = verification.last_otp_sent
+            if last_sent.tzinfo is None:
+                last_sent = last_sent.replace(tzinfo=timezone.utc)
+            elapsed = (now - last_sent).total_seconds()
+            if elapsed >= 3600:
+                # The per-hour send budget resets once an hour has passed;
+                # previously the counter never reset, locking the address out
+                # of OTP delivery permanently after five sends.
+                verification.otp_send_count = 0
             if elapsed < OTP_RATE_LIMIT_COOLDOWN_SECONDS:
                 raise HTTPException(
                     status_code=429,
                     detail="Please wait before requesting another OTP.",
                 )
-        if verification.otp_send_count >= OTP_MAX_SEND_PER_HOUR:
+        if (verification.otp_send_count or 0) >= OTP_MAX_SEND_PER_HOUR:
             raise HTTPException(
                 status_code=429,
                 detail="OTP request limit reached. Try again later.",
@@ -1258,11 +1436,11 @@ def request_otp(session: Session, email: str, purpose: str) -> dict:
         )
         session.add(verification)
     verification.last_otp_sent = now
-    verification.otp_send_count += 1
+    verification.otp_send_count = (verification.otp_send_count or 0) + 1
 
     session.commit()
 
-    # Deliver OTP via email (best-effort; failure does not block the flow)
+    # OTPs are credentials; never silently print or discard delivery errors.
     try:
         from .email import send_email
         send_email(
@@ -1270,9 +1448,21 @@ def request_otp(session: Session, email: str, purpose: str) -> dict:
             subject="Your verification code",
             body=f"Your OTP code is: {code}. It expires in {OTP_EXPIRY_MINUTES} minutes.",
         )
-    except Exception:
-        # Email delivery is best-effort; the code is still valid server-side.
-        pass
+    except Exception as exc:
+        # The OTP row was committed before delivery. Retire it and release the
+        # cooldown on failure so the caller can safely retry without a dead
+        # code blocking the address for a minute.
+        try:
+            otp.used_at = datetime.now(timezone.utc)
+            verification.last_otp_sent = None
+            verification.otp_send_count = max(0, (verification.otp_send_count or 1) - 1)
+            session.commit()
+        except Exception:
+            session.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Email delivery is unavailable. Please try again later.",
+        ) from exc
 
     return {"otp_required": True, "expires_in_minutes": OTP_EXPIRY_MINUTES}
 
@@ -1299,13 +1489,16 @@ def verify_otp(session: Session, email: str, code: str, purpose: str) -> dict:
     if otp.used_at:
         raise HTTPException(status_code=409, detail="OTP has already been used.")
 
-    if otp.expires_at < datetime.now(timezone.utc):
+    otp_now = datetime.now(timezone.utc)
+    otp_expires = otp.expires_at
+    if otp_expires.tzinfo is None:
+        otp_expires = otp_expires.replace(tzinfo=timezone.utc)
+    if otp_expires < otp_now:
         raise HTTPException(status_code=409, detail="OTP has expired.")
-
     if otp.attempts >= otp.max_attempts:
         raise HTTPException(status_code=409, detail="OTP attempt limit exceeded.")
 
-    if otp.code != code:
+    if not hmac.compare_digest(str(otp.code), str(code or "").strip()):
         otp.attempts += 1
         session.commit()
         raise HTTPException(status_code=403, detail="Invalid OTP code.")
@@ -1338,8 +1531,8 @@ def request_password_reset(session: Session, email: str) -> dict:
 
     user_exists = session.scalars(select(User).where(User.email == email)).first() is not None
     if not user_exists:
-        # Same response whether or not the email exists: no account enumeration
-        return {"otp_required": False}
+        # Same response shape as the real path: no account enumeration
+        return {"otp_required": True, "expires_in_minutes": OTP_EXPIRY_MINUTES}
 
     return request_otp(session, email, purpose="password_reset")
 
@@ -1353,23 +1546,28 @@ def confirm_password_reset(
     """Complete a password reset after OTP verification."""
     email = (email or "").strip().lower()
 
-    # Verify OTP first (marks email as verified)
-    verify_otp(session, email, otp_code, purpose="password_reset")
-
-    # Validate password complexity
+    # Validate the new password BEFORE consuming the OTP so a weak password
+    # does not burn the one-time code and force another request/cooldown.
     err = validate_password_full(new_password)
     if err:
         raise HTTPException(status_code=400, detail=err)
 
     user = session.scalars(select(User).where(User.email == email)).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found.")
+        # Same error as a bad code: do not reveal whether the account exists.
+        raise HTTPException(status_code=404, detail="No valid OTP found for this email.")
 
-    user.password_hash = hash_password(new_password)
+    if _password_reused(user, new_password):
+        raise HTTPException(status_code=400, detail="Password was used recently. Choose a different password.")
+
+    verify_otp(session, email, otp_code, purpose="password_reset")
+
+    _set_user_password(user, new_password)
     user.must_change_password = False
     user.is_first_login = False
     user.email_verified = True
-    user.updated_at = datetime.now(timezone.utc)
+    # A reset must also end sessions that were opened with the old password.
+    _revoke_user_tokens(session, user)
 
     session.commit()
     session.refresh(user)
@@ -1447,6 +1645,7 @@ def _bootstrap_and_seed_accounts() -> None:
 
 _ensure_additive_columns()
 _bootstrap_and_seed_accounts()
+_security.set_token_version_resolver(_token_version_for)
 
 
 # ==================== PYDANTIC SCHEMAS ====================
@@ -1473,7 +1672,9 @@ class OllamaServerCreate(BaseModel):
             address = ipaddress.ip_address(host)
         except ValueError as exc:
             raise ValueError("Ollama URL must target a local or private address") from exc
-        if not (address.is_private or address.is_loopback or address.is_link_local):
+        # Link-local ranges include cloud instance metadata endpoints (for
+        # example 169.254.169.254) and are not safe Ollama targets.
+        if address.is_link_local or not (address.is_private or address.is_loopback):
             raise ValueError("Ollama URL must target a local or private address")
         return value.rstrip("/")
 
@@ -2015,9 +2216,16 @@ class AccessAuditRead(BaseModel):
 
 # ==================== API ENDPOINTS ====================
 
+# The interactive API docs publish the whole route map. Keep them for local
+# development, but do not serve them from an authenticated deployment.
+_DOCS_ENABLED = not _security.AUTH_ENABLED
+
 app = FastAPI(
     title="LLM Governance Console",
     version="0.2.0",
+    docs_url="/docs" if _DOCS_ENABLED else None,
+    redoc_url="/redoc" if _DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if _DOCS_ENABLED else None,
     dependencies=[Depends(current_user), Depends(enforce_audience)],
 )
 app.add_middleware(
@@ -2027,6 +2235,72 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+MAX_REQUEST_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(1024 * 1024)))
+
+
+@app.middleware("http")
+async def limit_request_body(request: Request, call_next):
+    """Refuse request bodies above ``MAX_REQUEST_BODY_BYTES`` (default 1 MiB).
+
+    No route accepts large uploads, so an unbounded body only costs memory and
+    disk. The declared length is checked first; a chunked body is counted as
+    it arrives and the request is cut off at the limit.
+    """
+    if request.method in {"POST", "PUT", "PATCH"}:
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > MAX_REQUEST_BODY_BYTES:
+            return JSONResponse({"detail": "Request body too large"}, status_code=413)
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_REQUEST_BODY_BYTES:
+                return JSONResponse({"detail": "Request body too large"}, status_code=413)
+        request._body = body
+    return await call_next(request)
+
+
+_AUDITED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def audit_state_changes(request: Request, call_next):
+    """Write one audit row for every state-changing API call.
+
+    VM, snapshot, backup, API-key and similar handlers did not all write their
+    own audit rows, so a destructive action could leave no trace. This central
+    record covers every mutating route; ``/api/auth/*`` keeps its own, more
+    detailed, sign-in audit rows.
+
+    Only an identified caller gets a row. An unauthenticated request is refused
+    with 401 and raises a security alert; writing a row for it too would let
+    anyone grow the audit table without limit.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    actor = getattr(request.state, "actor", None)
+    if (
+        actor
+        and actor != "anonymous"
+        and request.method in _AUDITED_METHODS
+        and path.startswith("/api/")
+        and not path.startswith("/api/auth/")
+    ):
+        try:
+            if response.status_code in {401, 403}:
+                outcome = "denied"
+            elif response.status_code >= 400:
+                outcome = "error"
+            else:
+                outcome = "success"
+            with Session(engine) as session:
+                _audit(session, actor, f"http.{request.method.lower()}", "endpoint", path,
+                       outcome=outcome,
+                       details={"status": response.status_code, "method": request.method})
+                session.commit()
+        except Exception:
+            logger.warning("request audit write failed method=%s path=%s", request.method, path)
+    return response
 
 
 @app.on_event("startup")
@@ -2511,6 +2785,24 @@ class RegisterRequest(BaseModel):
     email: str
     password: str
     name: str
+    captcha_token: Optional[str] = None
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        return validate_email_format(v)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v: str) -> str:
+        name = (v or "").strip()
+        if not name:
+            raise ValueError("Full name is required")
+        if len(name) < 2:
+            raise ValueError("Full name must be at least 2 characters")
+        if len(name) > 100:
+            raise ValueError("Full name must not exceed 100 characters")
+        return name
 
 
 class RegisterResponse(BaseModel):
@@ -2522,17 +2814,42 @@ class RegisterResponse(BaseModel):
 
 class OTPRequest(BaseModel):
     email: str
-    purpose: str = "first_login"  # first_login | password_reset
+    purpose: str = "first_login"  # first_login | password_reset | registration
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        return validate_email_format(v)
 
 
 class OTPVerify(BaseModel):
     email: str
     code: str
-    purpose: str = "first_login"  # first_login | password_reset
+    purpose: str = "first_login"  # first_login | password_reset | registration
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        return validate_email_format(v)
+
+    @field_validator("code")
+    @classmethod
+    def _validate_code(cls, v: str) -> str:
+        code = (v or "").strip()
+        if not code:
+            raise ValueError("OTP code is required")
+        if not code.isdigit() or len(code) != OTP_CODE_LENGTH:
+            raise ValueError(f"OTP code must be a {OTP_CODE_LENGTH}-digit numeric code")
+        return code
 
 
 class PasswordResetRequest(BaseModel):
     email: str
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        return validate_email_format(v)
 
 
 class PasswordResetConfirm(BaseModel):
@@ -2540,17 +2857,468 @@ class PasswordResetConfirm(BaseModel):
     otp_code: str
     new_password: str
 
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        return validate_email_format(v)
 
-_LEGACY_LOGIN_TIERS = {
-    "admin": "global_admin",
-    "global_admin": "global_admin",
-    "super_admin": "super_admin",
-    "system_admin": "system_admin",
-    "standard_admin": "standard_admin",
-    "viewer": "standard_user",
-    "user": "standard_user",
-    "standard_user": "standard_user",
+    @field_validator("otp_code")
+    @classmethod
+    def _validate_code(cls, v: str) -> str:
+        code = (v or "").strip()
+        if not code:
+            raise ValueError("OTP code is required")
+        if not code.isdigit() or len(code) != OTP_CODE_LENGTH:
+            raise ValueError(f"OTP code must be a {OTP_CODE_LENGTH}-digit numeric code")
+        return code
+
+# ---------------------------------------------------------------------------
+# Registration rate limiting (in-memory; use Redis in multi-node deployments)
+# ---------------------------------------------------------------------------
+REGISTRATION_RATE_LIMIT_IP: dict[str, list[float]] = {}
+REGISTRATION_RATE_LIMIT_EMAIL: dict[str, list[float]] = {}
+REGISTRATION_MAX_PER_IP_PER_HOUR = 5
+REGISTRATION_MAX_PER_EMAIL_PER_HOUR = 3
+REGISTRATION_WINDOW_SECONDS = 3600
+
+
+def _cleanup_expired_pending_registrations() -> None:
+    """Delete PendingRegistration rows whose expiry has passed.
+
+    Safe to run on every startup. Prevents stale OTP codes and
+    storage exhaustion from abandoned registration attempts.
+    """
+    with Session(engine) as session:
+        now = datetime.now(timezone.utc)
+        expired = session.scalars(
+            select(PendingRegistration).where(
+                PendingRegistration.expires_at < now
+            )
+        ).all()
+        for row in expired:
+            session.delete(row)
+        if expired:
+            session.commit()
+
+_cleanup_expired_pending_registrations()
+
+EMAIL_REGEX = re.compile(
+    r"^(?P<local>[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
+    r"(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*)"
+    r"@"
+    r"(?P<domain>(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"[A-Za-z]{2,})$"
+)
+
+# Disposable / free email domains commonly used for throwaway accounts.
+# Organizations can extend this list via the BLOCKED_EMAIL_DOMAINS env var
+# (comma-separated).
+BLOCKED_EMAIL_DOMAINS = {
+    d.strip().lower()
+    for d in os.getenv("BLOCKED_EMAIL_DOMAINS", "").split(",")
+    if d.strip()
 }
+
+# Default allowlist of common provider domains when BLOCKED_EMAIL_DOMAINS
+# is not configured. Empty set means no domain restriction.
+ALLOWED_EMAIL_DOMAINS: set[str] = set()
+
+
+def validate_email_format(email: str) -> str:
+    """Strict email syntax validation.
+
+    Returns the normalized (lowercased, stripped) email if valid.
+    Raises ValueError with a descriptive message if invalid.
+    """
+    if not email or not isinstance(email, str):
+        raise ValueError("Email address is required")
+    email = email.strip().lower()
+    if not EMAIL_REGEX.match(email):
+        raise ValueError(
+            "Invalid email address format. Use name@domain.tld (e.g., user@example.com)"
+        )
+    local, _, domain = email.rpartition("@")
+    if not local or not domain:
+        raise ValueError("Invalid email address: missing local or domain part")
+    if len(local) > 64:
+        raise ValueError("Email local part exceeds 64 characters")
+    if len(domain) > 255:
+        raise ValueError("Email domain exceeds 255 characters")
+    if ".." in email:
+        raise ValueError("Email address contains consecutive dots")
+    if domain.startswith(".") or domain.endswith("."):
+        raise ValueError("Email domain must not start or end with a dot")
+    if ALLOWED_EMAIL_DOMAINS and domain not in ALLOWED_EMAIL_DOMAINS:
+        raise ValueError(f"Email domain '{domain}' is not allowed for registration")
+    if domain in BLOCKED_EMAIL_DOMAINS:
+        raise ValueError(f"Email domain '{domain}' is blocked for registration")
+    return email
+
+
+# ---------------------------------------------------------------------------
+# CAPTCHA / bot protection (reCAPTCHA v3 or hCaptcha)
+# ---------------------------------------------------------------------------
+
+CAPTCHA_PROVIDER = os.getenv("CAPTCHA_PROVIDER", "none").lower()  # none | recaptcha | hcaptcha
+RECAPTCHA_SECRET_KEY = os.getenv("RECAPTCHA_SECRET_KEY", "")
+HCAPTCHA_SECRET_KEY = os.getenv("HCAPTCHA_SECRET_KEY", "")
+CAPTCHA_VERIFY_URL_RECAPTCHA = "https://www.google.com/recaptcha/api/siteverify"
+CAPTCHA_VERIFY_URL_HCAPTCHA = "https://hcaptcha.com/siteverify"
+CAPTCHA_MIN_SCORE = float(os.getenv("CAPTCHA_MIN_SCORE", "0.5"))  # reCAPTCHA v3 score threshold
+
+
+async def verify_captcha(token: str, remote_ip: str | None = None) -> bool:
+    """Verify a CAPTCHA token with the configured provider.
+
+    Returns True if verification passes or CAPTCHA is not configured
+    (development mode). Returns False if verification fails.
+    """
+    if CAPTCHA_PROVIDER == "none" or not (RECAPTCHA_SECRET_KEY or HCAPTCHA_SECRET_KEY):
+        # Not configured: allow in development but log a warning.
+        if CAPTCHA_PROVIDER != "none":
+            print(f"[WARN] CAPTCHA_PROVIDER={CAPTCHA_PROVIDER} but no secret key configured; skipping verification.")
+        return True
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            if CAPTCHA_PROVIDER == "recaptcha" and RECAPTCHA_SECRET_KEY:
+                resp = await client.post(
+                    CAPTCHA_VERIFY_URL_RECAPTCHA,
+                    data={"secret": RECAPTCHA_SECRET_KEY, "response": token,
+                          "remoteip": remote_ip or ""},
+                )
+                data = resp.json()
+                success = data.get("success", False)
+                score = data.get("score", 0.0)
+                if not success:
+                    return False
+                if score < CAPTCHA_MIN_SCORE:
+                    return False
+                return True
+            elif CAPTCHA_PROVIDER == "hcaptcha" and HCAPTCHA_SECRET_KEY:
+                resp = await client.post(
+                    CAPTCHA_VERIFY_URL_HCAPTCHA,
+                    data={"secret": HCAPTCHA_SECRET_KEY, "response": token,
+                          "remoteip": remote_ip or ""},
+                )
+                data = resp.json()
+                return data.get("success", False)
+    except Exception as exc:
+        print(f"[WARN] CAPTCHA verification failed: {exc}")
+        # Fail closed: if CAPTCHA is configured but verification errors, reject.
+        return False
+
+    return False
+
+
+# ---------------------------------------------------------------------------
+# HaveIBeenPwned k-anonymity password breach checking
+# ---------------------------------------------------------------------------
+
+PASSWORD_BREACH_CHECK_ENABLED = os.getenv("PASSWORD_BREACH_CHECK_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+HIBP_RANGE_URL = "https://api.pwnedpasswords.com/range/{prefix}"
+
+
+def check_password_breach(password: str) -> tuple[bool, int]:
+    """Check a password against HaveIBeenPwned using k-anonymity.
+
+    Returns (is_breached, breach_count). If the check is disabled or the
+    API is unreachable, returns (False, 0) and logs a warning.
+    """
+    if not PASSWORD_BREACH_CHECK_ENABLED:
+        return False, 0
+
+    try:
+        sha1 = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
+        prefix = sha1[:5]
+        suffix = sha1[5:]
+
+        # Use httpx sync client (blocking) since this runs in a threadpool endpoint.
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.get(HIBP_RANGE_URL.format(prefix=prefix))
+            if resp.status_code != 200:
+                print(f"[WARN] HIBP API returned status {resp.status_code}; skipping breach check.")
+                return False, 0
+            for line in resp.text.splitlines():
+                parts = line.strip().split(":")
+                if len(parts) == 2 and parts[0] == suffix:
+                    return True, int(parts[1])
+        return False, 0
+    except Exception as exc:
+        print(f"[WARN] HIBP breach check failed: {exc}; skipping.")
+        return False, 0
+
+
+# ---------------------------------------------------------------------------
+# Device fingerprinting (User-Agent + IP hash)
+# ---------------------------------------------------------------------------
+
+DEVICE_FINGERPRINT_ENFORCED = os.getenv("DEVICE_FINGERPRINT_ENFORCED", "false").lower() in {"1", "true", "yes", "on"}
+
+
+def compute_device_fingerprint(user_agent: str | None, client_ip: str | None) -> str:
+    """Compute a stable device fingerprint from User-Agent and IP address."""
+    raw = f"{(user_agent or 'unknown')}|{(client_ip or '0.0.0.0')}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Redis-backed rate limiting (with in-memory fallback)
+# ---------------------------------------------------------------------------
+
+_REDIS_CLIENT = None
+
+
+def _get_redis():
+    global _REDIS_CLIENT
+    if _REDIS_CLIENT is not None:
+        return _REDIS_CLIENT
+    if not _REDIS_AVAILABLE:
+        return None
+    redis_url = os.getenv("REDIS_URL", "")
+    if not redis_url:
+        return None
+    try:
+        _REDIS_CLIENT = _redis.Redis.from_url(redis_url, decode_responses=True)
+        _REDIS_CLIENT.ping()
+        return _REDIS_CLIENT
+    except Exception:
+        _REDIS_CLIENT = None
+        return None
+
+
+def _rate_limit_key(prefix: str, identifier: str) -> str:
+    return f"ratelimit:{prefix}:{identifier}"
+
+
+# ---------------------------------------------------------------------------
+# Client address resolution through a trusted reverse proxy
+# ---------------------------------------------------------------------------
+# Comma-separated IPs/CIDRs of the proxies in front of this app, for example
+# "127.0.0.1,::1,172.18.0.0/16". Empty (the default) means X-Forwarded-For is
+# never read, so a direct caller cannot pick its own rate-limit bucket.
+TRUSTED_PROXIES = os.getenv("TRUSTED_PROXIES", "")
+MAX_FORWARDED_HOPS = 20
+
+
+def _parse_networks(value: str) -> tuple:
+    networks = []
+    for entry in (value or "").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            print(f"[WARN] Ignoring invalid TRUSTED_PROXIES entry: {entry!r}")
+    return tuple(networks)
+
+
+TRUSTED_PROXY_NETWORKS = _parse_networks(TRUSTED_PROXIES)
+
+
+def _to_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse one address, or None when the text is not an address."""
+    try:
+        return ipaddress.ip_address(value)
+    except ValueError:
+        return None
+
+
+def _is_trusted_proxy(address) -> bool:
+    """True when this parsed address is one of the configured proxy networks."""
+    return any(address in network for network in TRUSTED_PROXY_NETWORKS)
+
+
+def _client_ip(request: Request | None) -> str:
+    """Client address used for rate limiting.
+
+    ``X-Forwarded-For`` is written by the caller, so it is read only when the
+    direct peer is a configured trusted proxy. The list is then walked from
+    the right, because a proxy appends the address it saw on the right. The
+    first address that is not a trusted proxy is the real client; anything the
+    caller put further left is ignored, so entries cannot be faked.
+    """
+    peer = request.client.host if request and request.client else "unknown"
+    peer_ip = _to_address(peer)
+    if peer_ip is None or not _is_trusted_proxy(peer_ip):
+        return peer
+    hops = [hop.strip() for hop in request.headers.get("x-forwarded-for", "").split(",") if hop.strip()]
+    for hop in reversed(hops[-MAX_FORWARDED_HOPS:]):
+        hop_ip = _to_address(hop)
+        if hop_ip is not None and not _is_trusted_proxy(hop_ip):
+            return str(hop_ip)
+    return peer
+
+
+RATE_BUCKET_MAX_KEYS = 20_000
+
+
+def _prune_rate_bucket(bucket: dict[str, list[float]], now: float, window_seconds: int) -> None:
+    """Drop stale timestamps and any key left empty; cap the key count.
+
+    Without this the in-memory buckets grow with every new IP/email a caller
+    presents, so an unauthenticated attacker could leak memory one key at a
+    time. The cap keeps worst-case memory bounded even under a flood.
+    """
+    for key in [k for k, times in bucket.items() if not times or now - times[-1] >= window_seconds]:
+        bucket.pop(key, None)
+    if len(bucket) > RATE_BUCKET_MAX_KEYS:
+        for key in list(bucket)[: len(bucket) - RATE_BUCKET_MAX_KEYS]:
+            bucket.pop(key, None)
+
+
+def _consume_redis(prefix: str, identifier: str, limit: int, window_seconds: int) -> bool | None:
+    """Count one attempt in Redis. None when Redis is not usable.
+
+    Redis expires the key itself, so it needs no pruning here.
+    """
+    r = _get_redis()
+    if r is None:
+        return None
+    try:
+        key = _rate_limit_key(prefix, identifier)
+        pipe = r.pipeline()
+        pipe.incr(key)
+        pipe.expire(key, window_seconds)
+        count = int(pipe.execute()[0])
+        return count > limit
+    except Exception:
+        # Redis became unreachable: fall back to the in-memory bucket.
+        return None
+
+
+def _consume_memory(bucket: dict[str, list[float]], identifier: str, limit: int,
+                    window_seconds: int) -> bool:
+    """Count one attempt in memory. True when this attempt is over the limit.
+
+    At most ``limit`` timestamps are stored per key, so a flood against one
+    identifier cannot grow its list without bound.
+    """
+    now = time.time()
+    times = [t for t in bucket.get(identifier, []) if now - t < window_seconds]
+    exceeded = len(times) >= limit
+    if not exceeded:
+        times.append(now)
+    bucket[identifier] = times
+    _prune_rate_bucket(bucket, now, window_seconds)
+    return exceeded
+
+
+def rate_limit_exceeded(prefix: str, identifier: str, limit: int, window_seconds: int,
+                        bucket: dict[str, list[float]]) -> bool:
+    """Count one attempt and say whether it is over the limit.
+
+    One entry point for both backends: Redis is authoritative when it is
+    configured, otherwise ``bucket`` is used and pruned. Sign-in, OTP,
+    enrollment and registration all pass through here, so their limits,
+    pruning and key cap cannot drift apart.
+    """
+    exceeded = _consume_redis(prefix, identifier, limit, window_seconds)
+    if exceeded is None:
+        exceeded = _consume_memory(bucket, identifier, limit, window_seconds)
+    return exceeded
+
+
+def reset_rate_limit(prefix: str, identifier: str, bucket: dict[str, list[float]]) -> None:
+    """Clear one identifier after a success, in whichever backend is active."""
+    bucket.pop(identifier, None)
+    r = _get_redis()
+    if r is not None:
+        try:
+            r.delete(_rate_limit_key(prefix, identifier))
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Registration rate limiting (in-memory; Redis preferred in multi-node)
+# ---------------------------------------------------------------------------
+REGISTRATION_RATE_LIMIT_IP: dict[str, list[float]] = {}
+REGISTRATION_RATE_LIMIT_EMAIL: dict[str, list[float]] = {}
+REGISTRATION_MAX_PER_IP_PER_HOUR = 5
+REGISTRATION_MAX_PER_EMAIL_PER_HOUR = 3
+REGISTRATION_WINDOW_SECONDS = 3600
+
+
+def _check_registration_rate_limit(request: Request, email: str) -> None:
+    """Enforce per-IP and per-email registration rate limits (429 on excess)."""
+    client_ip = _client_ip(request)
+    if rate_limit_exceeded("reg_ip", client_ip, REGISTRATION_MAX_PER_IP_PER_HOUR,
+                           REGISTRATION_WINDOW_SECONDS, REGISTRATION_RATE_LIMIT_IP):
+        security_alert("rate_limit", "registration_ip", request)
+        raise HTTPException(
+            status_code=429,
+            detail="Registration limit exceeded for this IP. Try again later.",
+        )
+    if rate_limit_exceeded("reg_email", email, REGISTRATION_MAX_PER_EMAIL_PER_HOUR,
+                           REGISTRATION_WINDOW_SECONDS, REGISTRATION_RATE_LIMIT_EMAIL):
+        security_alert("rate_limit", "registration_email", request)
+        raise HTTPException(
+            status_code=429,
+            detail="Registration limit exceeded for this email. Try again later.",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Sign-in throttling (per account and per client address)
+# ---------------------------------------------------------------------------
+LOGIN_RATE_LIMIT_EMAIL: dict[str, list[float]] = {}
+LOGIN_RATE_LIMIT_IP: dict[str, list[float]] = {}
+LOGIN_MAX_ATTEMPTS_PER_EMAIL = int(os.getenv("LOGIN_MAX_ATTEMPTS_PER_EMAIL", "10"))
+LOGIN_MAX_ATTEMPTS_PER_IP = int(os.getenv("LOGIN_MAX_ATTEMPTS_PER_IP", "50"))
+LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "900"))
+
+
+def _check_login_rate_limit(request: Request | None, email: str) -> None:
+    """Throttle password sign-in per account and per client address.
+
+    The login route had no limit at all, so an attacker could guess passwords
+    indefinitely and each failure also wrote an audit row (cheap disk fill).
+    The check runs before any password hash is computed.
+    """
+    if rate_limit_exceeded("login_email", email, LOGIN_MAX_ATTEMPTS_PER_EMAIL,
+                           LOGIN_WINDOW_SECONDS, LOGIN_RATE_LIMIT_EMAIL):
+        security_alert("rate_limit", "login_email", request)
+        raise HTTPException(status_code=429,
+                            detail="Too many sign-in attempts for this account. Try again later.")
+    if rate_limit_exceeded("login_ip", _client_ip(request), LOGIN_MAX_ATTEMPTS_PER_IP,
+                           LOGIN_WINDOW_SECONDS, LOGIN_RATE_LIMIT_IP):
+        security_alert("rate_limit", "login_ip", request)
+        raise HTTPException(status_code=429,
+                            detail="Too many sign-in attempts from this address. Try again later.")
+
+
+def _reset_login_rate_limit(email: str) -> None:
+    """Clear the per-account counter after a successful sign-in."""
+    reset_rate_limit("login_email", email, LOGIN_RATE_LIMIT_EMAIL)
+
+
+# OTP verification is a 6-digit secret: throttle guessing per client address.
+OTP_VERIFY_RATE_LIMIT_IP: dict[str, list[float]] = {}
+OTP_VERIFY_MAX_PER_IP = int(os.getenv("OTP_VERIFY_MAX_PER_IP", "30"))
+OTP_WINDOW_SECONDS = int(os.getenv("OTP_WINDOW_SECONDS", "900"))
+
+
+def _check_otp_verify_rate_limit(request: Request | None) -> None:
+    if rate_limit_exceeded("otp_verify_ip", _client_ip(request), OTP_VERIFY_MAX_PER_IP,
+                           OTP_WINDOW_SECONDS, OTP_VERIFY_RATE_LIMIT_IP):
+        security_alert("rate_limit", "otp_verify_ip", request)
+        raise HTTPException(status_code=429, detail="Too many verification attempts. Try again later.")
+
+
+# Company enrollment creates an organization plus a super_admin account, so it
+# needs the same kind of cap as self-registration.
+ENROLL_RATE_LIMIT_IP: dict[str, list[float]] = {}
+ENROLL_MAX_PER_IP_PER_HOUR = int(os.getenv("ENROLL_MAX_PER_IP_PER_HOUR", "5"))
+
+
+def _check_enroll_rate_limit(request: Request | None) -> None:
+    if rate_limit_exceeded("enroll_ip", _client_ip(request), ENROLL_MAX_PER_IP_PER_HOUR,
+                           REGISTRATION_WINDOW_SECONDS, ENROLL_RATE_LIMIT_IP):
+        security_alert("rate_limit", "enrollment_ip", request)
+        raise HTTPException(status_code=429,
+                            detail="Enrollment limit exceeded for this address. Try again later.")
 
 
 def _explicit_login_tier(session: Session, email: str) -> str | None:
@@ -2569,15 +3337,48 @@ def _explicit_login_tier(session: Session, email: str) -> str | None:
 
 
 def _login_memberships(session: Session, email: str) -> list[TenantMembership]:
+    """Active tenant memberships for this account, filtered in SQL.
+
+    Same O(all memberships) problem as the user lookup above, on a path that
+    runs before any password check has succeeded.
+    """
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return []
     rows = session.scalars(
-        select(TenantMembership).where(TenantMembership.is_active == True)  # noqa: E712
+        select(TenantMembership).where(
+            and_(
+                TenantMembership.is_active == True,  # noqa: E712
+                func.lower(TenantMembership.subject) == normalized,
+            )
+        )
     ).all()
-    return [m for m in rows if m.subject.strip().lower() == email]
+    return list(rows)
+
+
+# Legacy users.role display value maps through _LEGACY_LOGIN_TIERS
+_LEGACY_LOGIN_TIERS = {
+    "admin": "global_admin",
+    "global_admin": "global_admin",
+    "super_admin": "super_admin",
+    "system_admin": "system_admin",
+    "standard_admin": "standard_admin",
+    "viewer": "standard_user",
+    "user": "standard_user",
+    "standard_user": "standard_user",
+}
+
+
+# Verified against when no account matches, so an unknown email costs the same
+# PBKDF2 work as a known one (no timing-based account enumeration).
+_DUMMY_PASSWORD_HASH = hash_password("timing-equaliser-not-a-real-password")
 
 
 @app.post("/api/auth/login", response_model=LoginResponse)
-def login(data: LoginRequest):
+def login(data: LoginRequest, request: Request):
     email = data.email.strip().lower()
+    # Throttle before any lookup or hash work so guesses cannot be free.
+    _check_login_rate_limit(request, email)
     audience = (data.audience or "internal").strip().lower()
     if audience not in {"internal", "partner", "auto"}:
         raise HTTPException(status_code=422, detail="audience must be internal, partner, or auto")
@@ -2605,7 +3406,15 @@ def login(data: LoginRequest):
             )
 
         # ---- Normal password validation ----
-        if not record or not record.is_active or not record.password_hash or not verify_password(data.password, record.password_hash):
+        # Always run one PBKDF2 check, even for an unknown or inactive account,
+        # so response time does not reveal which emails exist.
+        stored_hash = (
+            record.password_hash
+            if record and record.is_active and record.password_hash
+            else _DUMMY_PASSWORD_HASH
+        )
+        password_ok = verify_password(data.password, stored_hash)
+        if not record or not record.is_active or not record.password_hash or not password_ok:
             _audit(session, email or "unknown", "auth.login", "user", None,
                    outcome="failure", details={"reason": "invalid_credentials"})
             session.commit()
@@ -2640,8 +3449,9 @@ def login(data: LoginRequest):
                 "scopes": {"scope": "global" if tier == "global_admin" else "assigned"},
                 "audience": "internal", "tenant_id": None, "email": record.email,
             }
-        token = issue_login_token(identity)
+        token = issue_login_token(identity, token_version=int(record.token_version or 0))
         record.is_first_login = False
+        _reset_login_rate_limit(email)
         _audit(session, record.email, "auth.login", "user", str(record.id),
                details={"audience": audience, "tier": identity.get("tier")})
         session.commit()
@@ -2654,52 +3464,85 @@ def login(data: LoginRequest):
 
 
 @app.post("/api/auth/register", response_model=RegisterResponse, status_code=201)
-def register(data: RegisterRequest):
+def register(request: Request, data: RegisterRequest):
     """Self-registration: create a new user account without admin involvement.
 
+    Registration requires email OTP verification before the account is created.
     The new user is assigned the standard_user role with no organization
     scope and no billing profile. Password must pass the server-side
     complexity policy.
+
+    Rate-limited per IP and per email. Returns a generic success response
+    regardless of whether the email already exists (account enumeration
+    protection).
     """
     err = validate_password_full(data.password)
     if err:
         raise HTTPException(status_code=400, detail=err)
-    email = (data.email or "").strip().lower()
+
+    # HaveIBeenPwned k-anonymity password breach check
+    if PASSWORD_BREACH_CHECK_ENABLED:
+        is_breached, breach_count = check_password_breach(data.password)
+        if is_breached:
+            raise HTTPException(
+                status_code=400,
+                detail=f"This password has been involved in {breach_count} known data breach(es). Please choose a different password.",
+            )
+
+    # CAPTCHA / bot protection
+    client_ip = _client_ip(request)
+    if CAPTCHA_PROVIDER != "none" and (RECAPTCHA_SECRET_KEY or HCAPTCHA_SECRET_KEY):
+        if not data.captcha_token:
+            raise HTTPException(
+                status_code=400,
+                detail="CAPTCHA verification is required for registration.",
+            )
+        captcha_ok = asyncio.run(verify_captcha(data.captcha_token, client_ip))
+        if not captcha_ok:
+            raise HTTPException(
+                status_code=400,
+                detail="CAPTCHA verification failed. Please try again.",
+            )
+
+    email = data.email  # already validated & normalized by Pydantic field_validator
+    name = data.name    # already validated & stripped by Pydantic field_validator
     with Session(engine) as session:
+        # Rate limit check (per-IP and per-email)
+        _check_registration_rate_limit(request, email)
+
         existing = _find_user_by_email(session, email)
-        if existing:
-            raise HTTPException(status_code=409, detail="Email already registered")
-        user_role = session.scalars(select(Role).where(Role.name == "standard_user")).first()
-        if not user_role:
-            raise HTTPException(status_code=500, detail="standard_user role not seeded")
-        user = User(
+        pending = session.get(PendingRegistration, email)
+        if existing or pending:
+            # Account enumeration protection: always return the same
+            # generic message. If a pending registration already exists,
+            # refresh its OTP; otherwise just acknowledge receipt.
+            if pending:
+                pending.password_hash = hash_password(data.password)
+                pending.name = name
+                pending.expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRY_MINUTES)
+                session.add(pending)
+                request_otp(session, email, purpose="registration")
+                session.commit()
+            return RegisterResponse(
+                message="Verification code sent. Please check your email to complete registration.",
+                user_id=0,
+                email=email,
+                role="pending_verification",
+            )
+        # No existing user or pending registration: store pending data and send OTP
+        session.add(PendingRegistration(
             email=email,
-            name=data.name.strip(),
-            department=None,
-            role="standard_user",
+            name=name,
             password_hash=hash_password(data.password),
-            is_active=True,
-            must_change_password=False,
-            is_first_login=False,
-            email_verified=False,
-        )
-        session.add(user)
-        session.flush()
-        session.add(UserRoleAssignment(
-            user_id=user.id,
-            role_id=user_role.id,
-            granted_by=user.id,
-            is_active=True,
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRY_MINUTES),
         ))
-        _audit(session, email, "auth.register", "user", str(user.id),
-               details={"role": "standard_user"})
+        request_otp(session, email, purpose="registration")
         session.commit()
-        session.refresh(user)
         return RegisterResponse(
-            message="Registration successful. You can now sign in.",
-            user_id=user.id,
-            email=user.email,
-            role="standard_user",
+            message="Verification code sent. Please check your email to complete registration.",
+            user_id=0,
+            email=email,
+            role="pending_verification",
         )
 
 
@@ -2715,6 +3558,53 @@ class EnrollmentRequest(BaseModel):
     billing_address: dict
     payment_method_type: str = "credit_card"
 
+    @field_validator("user_email", "billing_email")
+    @classmethod
+    def _validate_emails(cls, v: str) -> str:
+        return validate_email_format(v)
+
+    @field_validator("org_name", "company_name", "user_name")
+    @classmethod
+    def _validate_names(cls, v: str) -> str:
+        name = (v or "").strip()
+        if not name:
+            raise ValueError("Name field is required")
+        if len(name) < 2:
+            raise ValueError("Name must be at least 2 characters")
+        if len(name) > 100:
+            raise ValueError("Name must not exceed 100 characters")
+        return name
+
+    @field_validator("org_slug")
+    @classmethod
+    def _validate_slug(cls, v: str) -> str:
+        slug = (v or "").strip().lower()
+        if not slug:
+            raise ValueError("Organization slug is required")
+        if not re.match(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", slug):
+            raise ValueError("Slug must contain only lowercase letters, numbers, and hyphens")
+        if len(slug) < 3 or len(slug) > 60:
+            raise ValueError("Slug must be between 3 and 60 characters")
+        return slug
+
+    @field_validator("registration_number")
+    @classmethod
+    def _validate_registration_number(cls, v: str) -> str:
+        reg = (v or "").strip()
+        if not reg:
+            raise ValueError("Registration number is required")
+        if len(reg) < 3:
+            raise ValueError("Registration number must be at least 3 characters")
+        return reg
+
+    @field_validator("payment_method_type")
+    @classmethod
+    def _validate_payment_method(cls, v: str) -> str:
+        method = (v or "").strip().lower()
+        if method not in {"credit_card", "bank_transfer", "invoice"}:
+            raise ValueError("Payment method must be credit_card, bank_transfer, or invoice")
+        return method
+
 
 class EnrollmentResponse(BaseModel):
     message: str
@@ -2728,13 +3618,15 @@ class EnrollmentResponse(BaseModel):
 
 
 @app.post("/api/auth/enroll", response_model=EnrollmentResponse, status_code=201)
-def enroll_company(data: EnrollmentRequest):
+def enroll_company(data: EnrollmentRequest, request: Request):
     """Company enrollment: register a new organization with a billing profile.
 
     Creates an Organization, the enrolling user (assigned super_admin scoped
     to the new organization), and a pending BillingProfile awaiting admin
-    approval. Public endpoint: no authentication required.
+    approval. Public endpoint: no authentication required, therefore rate
+    limited per client address.
     """
+    _check_enroll_rate_limit(request)
     err = validate_password_full(data.user_password)
     if err:
         raise HTTPException(status_code=400, detail=err)
@@ -2820,12 +3712,18 @@ def otp_request(data: OTPRequest):
 
     Public endpoint: no authentication required. Rate-limited per email.
     """
+    if data.purpose not in {"first_login", "password_reset", "registration"}:
+        raise HTTPException(status_code=422, detail="Unsupported OTP purpose.")
     with Session(engine) as session:
+        if data.purpose == "password_reset":
+            # Route through the enumeration-safe path (no OTP/email for
+            # unknown accounts, identical response either way).
+            return request_password_reset(session, data.email)
         return request_otp(session, data.email, data.purpose)
 
 
 @app.post("/api/auth/otp-verify", response_model=dict)
-def otp_verify(data: OTPVerify):
+def otp_verify(data: OTPVerify, request: Request):
     """Verify an OTP code. Optionally exchanges a pre-auth token for a login token.
 
     If the OTP was for first_login and a valid pre-auth token is implied by
@@ -2833,8 +3731,60 @@ def otp_verify(data: OTPVerify):
     verification success only.
     """
     email = data.email.strip().lower()
+    _check_otp_verify_rate_limit(request)
     with Session(engine) as session:
-        result = verify_otp(session, email, data.code, data.purpose)
+        # Look the pending registration up *before* the OTP is consumed: the
+        # previous order burned a valid code (verify_otp commits) and then
+        # answered 404, forcing the user to wait out the resend cooldown.
+        pending = None
+        if data.purpose == "registration":
+            pending = session.get(PendingRegistration, email)
+            if not pending:
+                raise HTTPException(status_code=404, detail="No pending registration found for this email.")
+        verify_otp(session, email, data.code, data.purpose)
+
+        # If this was a registration OTP, create the user account now that
+        # the email has been verified.
+        if data.purpose == "registration":
+            pending_expires = pending.expires_at
+            if pending_expires.tzinfo is None:
+                pending_expires = pending_expires.replace(tzinfo=timezone.utc)
+            if pending_expires < datetime.now(timezone.utc):
+                raise HTTPException(status_code=409, detail="Pending registration has expired. Please register again.")
+            user_role = session.scalars(select(Role).where(Role.name == "standard_user")).first()
+            if not user_role:
+                raise HTTPException(status_code=500, detail="standard_user role not seeded")
+            user = User(
+                email=email,
+                name=pending.name,
+                department=None,
+                role="standard_user",
+                password_hash=pending.password_hash,
+                is_active=True,
+                must_change_password=False,
+                is_first_login=False,
+                email_verified=True,
+            )
+            session.add(user)
+            session.flush()
+            session.add(UserRoleAssignment(
+                user_id=user.id,
+                role_id=user_role.id,
+                granted_by=user.id,
+                is_active=True,
+            ))
+            session.delete(pending)
+            _audit(session, email, "auth.register", "user", str(user.id),
+                   details={"role": "standard_user", "verified": True})
+            session.commit()
+            session.refresh(user)
+            return {
+                "verified": True,
+                "email": email,
+                "message": "Registration complete. You can now sign in.",
+                "user_id": user.id,
+                "role": "standard_user",
+            }
 
         # If this was a first_login OTP and the caller presents a valid
         # pre-auth token, upgrade it to a full login token.
@@ -4133,12 +5083,15 @@ def create_api_key(platform_id: int, data: APIKeyCreate):
 
         secret = data.secret
         prefix = data.key_prefix or (secret[:8] if secret else "managed")
-        encrypted = encrypt_secret(secret) if secret else None
+        # Store a keyed one-way digest, never the secret itself. The previous
+        # Fernet ciphertext made every stored key recoverable with
+        # LLM_SECRET_KEY, so a database or backup leak exposed live keys.
+        digest = _hash_api_key(secret) if secret else None
         api_key = APIKey(
             platform_id=platform_id,
             name=data.name,
             key_prefix=prefix,
-            key_hash=encrypted,
+            key_hash=digest,
             description=data.description,
             scopes=data.scopes,
             rate_limit=data.rate_limit,
@@ -4179,6 +5132,24 @@ def _identity_scope_all(user: AuthenticatedUser) -> bool:
     return has_permission(user, "identity.manage")
 
 
+def _assert_role_assignable(user: AuthenticatedUser, role_value: str | None) -> None:
+    """Stop a manager from handing out a tier at or above their own.
+
+    ``users.role`` is a free-text label, but some labels map to sign-in tiers
+    through ``_LEGACY_LOGIN_TIERS``. Writing one of those without this check let
+    any holder of ``identity.manage`` promote a normal account - or their own
+    account, since that goes through the same rank check - to Global Admin at
+    the next sign-in. Unknown labels (for example "Developer") carry no tier
+    and stay allowed.
+    """
+    mapped = _LEGACY_LOGIN_TIERS.get((role_value or "").strip().lower())
+    if mapped is None or user.get("tier") == "global_admin":
+        return
+    if TIER_RANK[mapped] >= TIER_RANK.get(user.get("tier") or "", 0):
+        raise HTTPException(status_code=403,
+                            detail="Cannot assign a role at or above your own tier.")
+
+
 @app.get("/api/users", response_model=list[UserRead])
 def list_users(active_only: bool = True, user: AuthenticatedUser = Depends(current_user),
                _check: None = Depends(require_permission("identity.read"))):
@@ -4195,11 +5166,12 @@ def list_users(active_only: bool = True, user: AuthenticatedUser = Depends(curre
 
 
 @app.post("/api/users", response_model=UserRead, status_code=201, dependencies=[Depends(require_permission("identity.manage"))])
-def create_user(data: UserCreate):
+def create_user(data: UserCreate, user: AuthenticatedUser = Depends(current_user)):
     if data.password:
         err = validate_password_full(data.password)
         if err:
             raise HTTPException(status_code=400, detail=err)
+    _assert_role_assignable(user, data.role)
     with Session(engine) as session:
         existing = session.scalars(select(User).where(User.email == data.email)).first()
         if existing:
@@ -4214,8 +5186,39 @@ def create_user(data: UserCreate):
         return UserRead.model_validate(user, from_attributes=True)
 
 
+class PasswordResetByEmail(BaseModel):
+    email: str
+    password: str = Field(min_length=8)
+
+
+# Registered before "/api/users/{user_id}": FastAPI matches routes in
+# registration order, so a literal path declared later would be read as a
+# user id and fail with 422.
+@app.patch("/api/users/reset-password-by-email", response_model=UserRead,
+           dependencies=[Depends(require_permission("identity.manage"))])
+def reset_user_password_by_email(data: PasswordResetByEmail):
+    """Global Admin resets another user's password by email lookup.
+
+    Sets a new temporary password and forces change on next login.
+    """
+    err = validate_password_full(data.password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    email = (data.email or "").strip().lower()
+    with Session(engine) as session:
+        record = session.scalars(select(User).where(User.email == email)).first()
+        if not record:
+            raise HTTPException(status_code=404, detail="User not found")
+        _set_user_password(record, data.password)
+        record.must_change_password = True
+        _revoke_user_tokens(session, record)
+        session.commit()
+        session.refresh(record)
+        return UserRead.model_validate(record, from_attributes=True)
+
+
 @app.patch("/api/users/{user_id}", response_model=UserRead, dependencies=[Depends(require_permission("identity.manage"))])
-def update_user(user_id: int, data: UserCreate):
+def update_user(user_id: int, data: UserCreate, caller: AuthenticatedUser = Depends(current_user)):
     if data.password:
         err = validate_password_full(data.password)
         if err:
@@ -4227,10 +5230,17 @@ def update_user(user_id: int, data: UserCreate):
         duplicate = session.scalars(select(User).where(User.email == data.email, User.id != user_id)).first()
         if duplicate:
             raise HTTPException(status_code=409, detail="Email already exists")
+        # Only guard an actual role change, so ordinary edits keep working.
+        role_changed = "role" in data.model_fields_set and (data.role or "") != (user.role or "")
+        if role_changed:
+            _assert_role_assignable(caller, data.role)
         for field, value in data.model_dump(exclude_unset=True, exclude={"password"}).items():
             setattr(user, field, value)
         if data.password:
-            user.password_hash = hash_password(data.password)
+            _set_user_password(user, data.password)
+        # A new password or a moved tier must not leave the old claims usable.
+        if role_changed or data.password:
+            _revoke_user_tokens(session, user)
         user.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(user)
@@ -4253,18 +5263,25 @@ class PasswordReset(BaseModel):
     password: str = Field(min_length=8)
 
 
-class PasswordResetByEmail(BaseModel):
-    email: str
-    password: str = Field(min_length=8)
+class SelfPasswordReset(PasswordReset):
+    # One of these proves the caller may set this password:
+    # - current_password for an account that already has one;
+    # - otp_code for the first password of an account that has none (an
+    #   OIDC-only user). A bearer token alone must not be enough.
+    current_password: Optional[str] = None
+    otp_code: Optional[str] = None
 
 
 @app.patch("/api/users/me/password", response_model=UserRead, dependencies=[Depends(current_user)])
-def reset_own_password(data: PasswordReset, user: AuthenticatedUser = Depends(current_user)):
+def reset_own_password(data: SelfPasswordReset, user: AuthenticatedUser = Depends(current_user)):
     """Authenticated user resets their own password (e.g. after first login).
 
     The new password must pass the server-side complexity policy. If the user
     has must_change_password=true (first login / forced reset), they may reset
     directly. Otherwise an approved password change request is required.
+
+    The caller must also re-authenticate: the current password when the account
+    has one, or an emailed code when it does not.
     """
     err = validate_password_full(data.password)
     if err:
@@ -4273,6 +5290,7 @@ def reset_own_password(data: PasswordReset, user: AuthenticatedUser = Depends(cu
         record = session.scalars(select(User).where(User.email == user["email"])).first()
         if not record:
             raise HTTPException(status_code=404, detail="User not found")
+        # Approval gate first: it must not burn a one-time code when it fails.
         if not record.must_change_password:
             request = session.scalars(
                 select(PasswordChangeRequest).where(
@@ -4285,9 +5303,31 @@ def reset_own_password(data: PasswordReset, user: AuthenticatedUser = Depends(cu
                     status_code=403,
                     detail="No approved password change request. Request a password change and wait for admin approval.",
                 )
-        record.password_hash = hash_password(data.password)
+        if record.password_hash:
+            # Re-authenticate: a valid bearer token alone must not be enough to
+            # replace the account password (token theft -> account takeover).
+            if not (
+                data.current_password
+                and verify_password(data.current_password, record.password_hash)
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Current password is required and must be correct.",
+                )
+        else:
+            # First password on this account: prove control of its email first,
+            # otherwise any stolen token could add password login to it.
+            if not data.otp_code:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Email verification code required to set a first password. "
+                           "Request one from /api/auth/password-reset-request.",
+                )
+            verify_otp(session, record.email.strip().lower(), data.otp_code,
+                       purpose="password_reset")
+        _set_user_password(record, data.password)
         record.must_change_password = False
-        record.updated_at = datetime.now(timezone.utc)
+        _revoke_user_tokens(session, record)
         session.commit()
         session.refresh(record)
         return UserRead.model_validate(record, from_attributes=True)
@@ -4304,32 +5344,9 @@ def reset_user_password(user_id: int, data: PasswordReset):
         record = session.get(User, user_id)
         if not record:
             raise HTTPException(status_code=404, detail="User not found")
-        record.password_hash = hash_password(data.password)
+        _set_user_password(record, data.password)
         record.must_change_password = True
-        record.updated_at = datetime.now(timezone.utc)
-        session.commit()
-        session.refresh(record)
-        return UserRead.model_validate(record, from_attributes=True)
-
-
-@app.patch("/api/users/reset-password-by-email", response_model=UserRead,
-           dependencies=[Depends(require_permission("identity.manage"))])
-def reset_user_password_by_email(data: PasswordResetByEmail):
-    """Global Admin resets another user's password by email lookup.
-
-    Sets a new temporary password and forces change on next login.
-    """
-    err = validate_password_full(data.password)
-    if err:
-        raise HTTPException(status_code=400, detail=err)
-    email = (data.email or "").strip().lower()
-    with Session(engine) as session:
-        record = session.scalars(select(User).where(User.email == email)).first()
-        if not record:
-            raise HTTPException(status_code=404, detail="User not found")
-        record.password_hash = hash_password(data.password)
-        record.must_change_password = True
-        record.updated_at = datetime.now(timezone.utc)
+        _revoke_user_tokens(session, record)
         session.commit()
         session.refresh(record)
         return UserRead.model_validate(record, from_attributes=True)

@@ -66,6 +66,34 @@ npm --prefix frontend run dev
 
 Dashboard: http://localhost:5173
 
+### Docker (compose)
+
+```powershell
+$env:AUTH_TOKEN_SECRET = "<long random secret>"
+docker compose up -d --build
+```
+
+- Frontend (unprivileged nginx, uid 101): http://localhost:8080. It proxies `/api/` to the backend.
+- Backend API (uid 10001): http://localhost:8000.
+- Both containers run read-only, with a `/tmp` tmpfs, no capabilities, and `no-new-privileges`. The frontend waits for the backend health check.
+- SQLite data is kept in the `backend-data` volume at `/app/data`.
+- Upgrading from a stack that kept the database at `/app` needs one file move; see [docs/runbook.md](docs/runbook.md).
+
+A new stack starts with no user account, so no password can sign in. Create the first admin
+before the first start:
+
+```powershell
+$env:BOOTSTRAP_ADMIN_PASSWORD = "<password that passes the policy>"
+docker compose up -d
+```
+
+The account is `admin@llm.local` (or `BOOTSTRAP_ADMIN_EMAIL`). Sign in, change the password,
+then remove the variable.
+
+The sign-in page has a "Forgot password?" link. It sends a 6-digit code by email and then sets
+a new password. Email needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS`; without them
+the reset request answers 503.
+
 ### Ollama
 
 The console checks the configured Ollama endpoint at startup and exposes the live status at

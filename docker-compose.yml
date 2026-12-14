@@ -1,5 +1,5 @@
-# Default profile: combined local app (SQLite) — single container serving
-# both the FastAPI backend (:8000) and the embedded React frontend SPA.
+# Default profile: local app (SQLite) — FastAPI backend on :8000 and the
+# React frontend served by unprivileged nginx on :8080.
 #   docker compose up -d
 #
 # Postgres + RLS (backends must connect as the non-superuser govapp role):
@@ -12,19 +12,91 @@ services:
       dockerfile: backend/Dockerfile
     ports:
       - "8000:8000"
+    # The image already runs as uid 10001; repeat it here so an override cannot
+    # silently fall back to root, and drop every capability the app never uses.
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
+      PYTHONDONTWRITEBYTECODE: "1"
       OLLAMA_URL: http://host.docker.internal:11434
       # Empty/unset APP_SURFACE keeps the combined app; set to "internal"
       # to prune /api/partner/* from this process.
       APP_SURFACE: ${APP_SURFACE:-}
-      DATABASE_URL: ${DATABASE_URL:-sqlite:///./llm_governance.db}
-      # Bootstrap the local admin user so sign-in works after a fresh DB:
-      # admin@llm.local / Admin@123
-      BOOTSTRAP_ADMIN_PASSWORD: Admin@123
-      # Local-dev-only token secret (change in production).
-      AUTH_TOKEN_SECRET: dev-secret-key-for-local-development-only
+      # The SQLite file lives in the mounted data directory, not in /app:
+      # a volume over /app would hide the code built into the image and
+      # would keep root-owned files from an earlier root-running container.
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/llm_governance.db}
+      # No default credentials are shipped. Provide these from your shell or a
+      # .env file next to this file. The backend refuses to start when
+      # AUTH_TOKEN_SECRET is missing or weak while AUTH_ENABLED=true.
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-}
+      # Optional first-run admin (BOOTSTRAP_ADMIN_EMAIL, default
+      # admin@llm.local). Leave empty to create no admin account; the password
+      # must pass the password policy.
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # Reverse proxies whose X-Forwarded-For is believed for rate limiting.
+      # Empty here because this service has no proxy in front of it.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Old Fernet key, read-only, during an LLM_SECRET_KEY rotation.
+      LLM_SECRET_KEY_PREVIOUS: ${LLM_SECRET_KEY_PREVIOUS:-}
+      # Cap request bodies (bytes). No route needs a large upload.
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-1048576}
+      # Optional alert receiver for bursts of 401/403/429 responses.
+      SECURITY_ALERT_WEBHOOK_URL: ${SECURITY_ALERT_WEBHOOK_URL:-}
+      # Email delivery for OTP codes. Without these four values the app cannot
+      # send a code and answers HTTP 503, so set them in the .env file next to
+      # this file before you use "Forgot password?".
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      # Local stack without SMTP: write OTP codes to the backend log. Needs
+      # DEV_LOG_EMAILS=true, and ALLOW_OTP_IN_LOGS=true while AUTH_ENABLED is
+      # true. Read a code with: docker compose logs backend
+      DEV_LOG_EMAILS: ${DEV_LOG_EMAILS:-false}
+      ALLOW_OTP_IN_LOGS: ${ALLOW_OTP_IN_LOGS:-false}
     volumes:
-      - backend-data:/app
+      # Only the data directory is writable and persisted; the image code
+      # stays read-only and is replaced on every rebuild. A stack that stored
+      # the database at /app must move the file into /app/data once; see the
+      # upgrade note in docs/runbook.md.
+      - backend-data:/app/data
+    healthcheck:
+      # The frontend waits for this, so nginx does not answer 502 while the
+      # backend is still starting.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    # The image runs nginx as uid 101; the stack keeps that and makes the
+    # root filesystem read-only. nginx writes only under /tmp (pid, temp
+    # paths), which the unprivileged image already uses.
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
   # --- PostgreSQL with tenant RLS (profile: postgres) -------------------
   postgres:

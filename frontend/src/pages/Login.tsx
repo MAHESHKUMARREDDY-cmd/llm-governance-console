@@ -39,6 +39,18 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
   const [otpStage, setOtpStage] = useState<OtpStage>("none");
   const [preAuthToken, setPreAuthToken] = useState<string | null>(null);
   const [showRegister, setShowRegister] = useState(false);
+  // Forgotten-password flow: request a code to the account email, then set a
+  // new password with that code. Both endpoints are public, so a locked-out
+  // user can recover without signing in first.
+  const [showForgot, setShowForgot] = useState(false);
+  const [forgotStage, setForgotStage] = useState<"email" | "code">("email");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotCode, setForgotCode] = useState("");
+  const [forgotPassword, setForgotPassword] = useState("");
+  const [forgotConfirm, setForgotConfirm] = useState("");
+  const [forgotError, setForgotError] = useState("");
+  const [forgotSuccess, setForgotSuccess] = useState("");
+  const [forgotBusy, setForgotBusy] = useState(false);
   const [regEmail, setRegEmail] = useState("");
   const [regName, setRegName] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -135,6 +147,70 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
     }
   };
 
+  const handleForgotRequest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setForgotError("");
+    setForgotSuccess("");
+    setForgotBusy(true);
+    try {
+      const response = await fetch("/api/auth/password-reset-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Could not send the code.");
+      }
+      setForgotStage("code");
+      setForgotSuccess(`If an account exists for ${forgotEmail.trim()}, a 6-digit code was sent to it.`);
+    } catch (err) {
+      setForgotError(err instanceof Error ? err.message : "Could not send the code.");
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleForgotConfirm = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setForgotError("");
+    setForgotSuccess("");
+    if (forgotPassword !== forgotConfirm) {
+      setForgotError("Passwords do not match.");
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      const response = await fetch("/api/auth/password-reset-confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: forgotEmail.trim(),
+          otp_code: forgotCode.trim(),
+          new_password: forgotPassword,
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Password reset failed.");
+      }
+      setForgotSuccess("Password reset. You can now sign in with the new password.");
+      setForgotCode("");
+      setForgotPassword("");
+      setForgotConfirm("");
+      setEmail(forgotEmail.trim());
+      setTimeout(() => {
+        setShowForgot(false);
+        setForgotStage("email");
+        setForgotSuccess("");
+      }, 2000);
+    } catch (err) {
+      setForgotError(err instanceof Error ? err.message : "Password reset failed.");
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
   const handleOtpSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
@@ -194,7 +270,11 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
-              {otpStage === "verifying" || otpStage === "verified" ? (
+              {showForgot ? (
+                <>
+                  <KeyRound className="h-5 w-5 text-primary" /> Reset password
+                </>
+              ) : otpStage === "verifying" || otpStage === "verified" ? (
                 <>
                   <Mail className="h-5 w-5 text-primary" /> Verify Email
                 </>
@@ -235,7 +315,7 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
               </div>
             )}
 
-            {!showRegister && otpStage === "none" && (
+            {!showRegister && !showForgot && otpStage === "none" && (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="grid gap-2">
                   <label htmlFor="login-email" className="text-sm font-medium">Email</label>
@@ -428,7 +508,119 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
               </div>
             )}
 
-            {!showRegister && otpStage === "none" && (
+            {showForgot && (
+              <div className="space-y-4">
+                {forgotStage === "email" ? (
+                  <form onSubmit={handleForgotRequest} className="space-y-4">
+                    <p className="text-sm text-muted-foreground">
+                      Enter your account email. We send a 6-digit code to it. You then set a new password with the code.
+                    </p>
+                    <div className="grid gap-2">
+                      <label htmlFor="forgot-email" className="text-sm font-medium">Email</label>
+                      <Input
+                        id="forgot-email"
+                        type="email"
+                        autoComplete="email"
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        placeholder="you@company.com"
+                        required
+                      />
+                    </div>
+                    {forgotError && (
+                      <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                        {forgotError}
+                      </p>
+                    )}
+                    {forgotSuccess && (
+                      <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+                        {forgotSuccess}
+                      </p>
+                    )}
+                    <Button type="submit" className="w-full" disabled={forgotBusy}>
+                      {forgotBusy ? "Sending..." : "Send code"}
+                    </Button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleForgotConfirm} className="space-y-4">
+                    <div className="grid gap-2">
+                      <label htmlFor="forgot-code" className="text-sm font-medium">Email code</label>
+                      <Input
+                        id="forgot-code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={forgotCode}
+                        onChange={(e) => setForgotCode(e.target.value.trim())}
+                        placeholder="123456"
+                        maxLength={6}
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <label htmlFor="forgot-password" className="text-sm font-medium">New password</label>
+                      <Input
+                        id="forgot-password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={forgotPassword}
+                        onChange={(e) => setForgotPassword(e.target.value)}
+                        placeholder="At least 12 characters"
+                        required
+                        minLength={12}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <label htmlFor="forgot-confirm" className="text-sm font-medium">Confirm new password</label>
+                      <Input
+                        id="forgot-confirm"
+                        type="password"
+                        autoComplete="new-password"
+                        value={forgotConfirm}
+                        onChange={(e) => setForgotConfirm(e.target.value)}
+                        placeholder="Confirm your new password"
+                        required
+                        minLength={12}
+                      />
+                    </div>
+                    {forgotError && (
+                      <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                        {forgotError}
+                      </p>
+                    )}
+                    {forgotSuccess && (
+                      <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+                        {forgotSuccess}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => { setForgotStage("email"); setForgotError(""); setForgotSuccess(""); }}
+                        disabled={forgotBusy}
+                      >
+                        Back
+                      </Button>
+                      <Button type="submit" className="w-full" disabled={forgotBusy || forgotCode.length !== 6}>
+                        {forgotBusy ? "Saving..." : "Set new password"}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => { setShowForgot(false); setForgotStage("email"); setForgotError(""); setForgotSuccess(""); }}
+                  className="text-primary underline hover:text-primary focus:outline-none"
+                >
+                  Back to sign in
+                </Button>
+              </div>
+            )}
+
+            {!showRegister && !showForgot && otpStage === "none" && (
               <p className="mt-4 text-sm">
                 Don't have an account?{" "}
                 <Button
@@ -439,6 +631,22 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
                   className="text-primary underline hover:text-primary focus:outline-none"
                 >
                   Create account
+                </Button>
+                <span className="mx-1 text-muted-foreground">·</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => {
+                    setShowForgot(true);
+                    setForgotEmail(email.trim());
+                    setForgotStage("email");
+                    setForgotError("");
+                    setForgotSuccess("");
+                  }}
+                  className="text-primary underline hover:text-primary focus:outline-none"
+                >
+                  Forgot password?
                 </Button>
               </p>
             )}
