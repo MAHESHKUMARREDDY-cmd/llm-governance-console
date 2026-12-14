@@ -130,6 +130,7 @@ export async function demoFetch(input, init = {}) {
     return json(state.roleAssignments);
   }
   if (path === "/api/access-control/audit") return json([]);
+  if (path === "/api/users/reset-password-by-email" && method === "PATCH") return json({ id: 1, email: payload.email, name: "Demo user", department: "", role: "standard_user", is_active: true, must_change_password: true });
   const roleRevoke = path.match(/^\/api\/access-control\/role-assignments\/(\d+)$/);
   if (roleRevoke && method === "DELETE") { const item = state.roleAssignments.find((a) => a.id === Number(roleRevoke[1])); if (item) item.is_active = false; return json({}); }
   const tenantMembers = path.match(/^\/api\/access-control\/tenants\/(\d+)\/members$/);

@@ -80,6 +80,7 @@ export function Users() {
   const [users, setUsers] = useState<User[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showDialog, setShowDialog] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [form, setForm] = useState({ email: "", name: "", department: "", role: "", password: "" });
@@ -92,9 +93,30 @@ export function Users() {
   const [savingRequest, setSavingRequest] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/users`).then(r => r.json()).then(setUsers);
-    fetch(`/api/subscriptions`).then(r => r.json()).then(setSubscriptions);
-    fetch(`/api/users/password-change-requests?status=pending`).then(r => r.ok ? r.json().then(setPasswordRequests) : setPasswordRequests([]));
+    let cancelled = false;
+    async function load() {
+      try {
+        const [usersRes, subsRes, requestsRes] = await Promise.all([
+          fetch(`/api/users`),
+          fetch(`/api/subscriptions`),
+          fetch(`/api/users/password-change-requests?status=pending`),
+        ]);
+        if (!cancelled) {
+          if (usersRes.ok) setUsers(await usersRes.json());
+          if (subsRes.ok) setSubscriptions(await subsRes.json());
+          if (requestsRes.ok) setPasswordRequests(await requestsRes.json());
+          else setPasswordRequests([]);
+          setLoading(false);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error("Failed to load users page data:", err);
+          setLoading(false);
+        }
+      }
+    }
+    load();
+    return () => { cancelled = true; };
   }, []);
 
   const fetchAssignments = async () => {
@@ -240,7 +262,14 @@ export function Users() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {loading && (
+        <div className="flex items-center justify-center h-64 text-muted-foreground">
+          Loading users…
+        </div>
+      )}
+      {!loading && (
+        <>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">User Management</h1>
           <p className="text-muted-foreground mt-1">Manage users and their LLM subscription assignments</p>
@@ -515,6 +544,7 @@ export function Users() {
           </CardContent>
         </Card>
       </div>
+      </>)}
     </div>
   );
 }

@@ -16,6 +16,10 @@ import { Link } from "react-router-dom";
 export function ResetPassword() {
   const [mode, setMode] = useState<"request" | "reset" | "admin">("reset");
   const [email, setEmail] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [sendingCode, setSendingCode] = useState(false);
+  const [codeMessage, setCodeMessage] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [reason, setReason] = useState("");
@@ -26,6 +30,7 @@ export function ResetPassword() {
   const [hasApprovedRequest, setHasApprovedRequest] = useState<boolean | null>(null);
 
   const token = window.localStorage.getItem("auth_token");
+  const accountEmail = window.localStorage.getItem("auth_email") || "";
   const mustChange = window.localStorage.getItem("auth_must_change_password") === "true";
 
   useEffect(() => {
@@ -58,18 +63,56 @@ export function ResetPassword() {
     return { score, feedback };
   };
 
+  // Passwordless accounts (OIDC only) have no current password. They prove
+  // control of the email with a one-time code instead, so a stolen session
+  // token alone cannot add password login to the account.
+  const handleSendCode = async () => {
+    setError("");
+    setCodeMessage("");
+    if (!accountEmail) {
+      setError("No account email in this session. Sign in again and retry.");
+      return;
+    }
+    setSendingCode(true);
+    try {
+      const response = await fetch("/api/auth/password-reset-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: accountEmail }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Could not send the code.");
+      }
+      setCodeMessage(`A 6-digit code was sent to ${accountEmail}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send the code.");
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
     setSuccess("");
     setSubmitting(true);
     try {
-      if (password !== confirmPassword) {
-        throw new Error("Passwords do not match.");
+      if (mode === "reset" && !currentPassword && !otpCode.trim()) {
+        throw new Error("Enter your current password, or request an email code if your account has no password.");
       }
-      const strength = passwordStrength(password);
-      if (strength.score < 5) {
-        throw new Error(strength.feedback.join(" "));
+
+      // Request mode sends no password, so check the new password only when
+      // one is actually submitted. Checking it in request mode blocked the
+      // "Submit Request" button with a password-strength error.
+      if (mode !== "request") {
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+        const strength = passwordStrength(password);
+        if (strength.score < 5) {
+          throw new Error(strength.feedback.join(" "));
+        }
       }
 
       if (mode === "admin") {
@@ -90,7 +133,11 @@ export function ResetPassword() {
         const response = await fetch("/api/users/me/password", {
           method: "PATCH",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({
+            password,
+            current_password: currentPassword || undefined,
+            otp_code: otpCode || undefined,
+          }),
         });
         if (!response.ok) {
           const body = await response.json().catch(() => null);
@@ -103,6 +150,9 @@ export function ResetPassword() {
         }
         window.localStorage.removeItem("auth_must_change_password");
         setSuccess("Password reset successfully. You can now sign in with your new password.");
+        setCurrentPassword("");
+        setOtpCode("");
+        setCodeMessage("");
         setPassword("");
         setConfirmPassword("");
         setTimeout(() => {
@@ -211,6 +261,49 @@ export function ResetPassword() {
                     required
                   />
                 </div>
+              )}
+              {mode === "reset" && (
+                <>
+                  <div className="grid gap-2">
+                    <label htmlFor="reset-current-password" className="text-sm font-medium">Current password</label>
+                    <Input
+                      id="reset-current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Your current password (if you have one)"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <label htmlFor="reset-otp" className="text-sm font-medium">Email code (no password yet)</label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="reset-otp"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.trim())}
+                        placeholder="6-digit code"
+                        maxLength={6}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleSendCode}
+                        disabled={sendingCode}
+                      >
+                        {sendingCode ? "Sending..." : "Send code"}
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Accounts that sign in with a provider and have no password must enter a code.
+                    </p>
+                    {codeMessage && (
+                      <p className="text-xs text-muted-foreground" role="status">{codeMessage}</p>
+                    )}
+                  </div>
+                </>
               )}
               <div className="grid gap-2">
                 <label htmlFor="reset-password" className="text-sm font-medium">New password</label>

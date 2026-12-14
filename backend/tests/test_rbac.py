@@ -82,6 +82,35 @@ def test_role_assignment_grant_revoke_and_audit():
     assert revoked.status_code == 204
 
 
+def test_admin_password_reset_by_email_is_not_shadowed():
+    """PATCH /api/users/reset-password-by-email must reach its own handler.
+
+    FastAPI matches routes in registration order, so a literal path declared
+    after PATCH /api/users/{user_id} is read as a user id and fails with 422.
+    """
+    email = f"reset-{uuid.uuid4().hex[:8]}@example.com"
+    created = client.post("/api/users", json={"email": email, "name": "Reset Target"})
+    assert created.status_code == 201
+
+    weak = client.patch("/api/users/reset-password-by-email", json={
+        "email": email, "password": "weakpass1",
+    })
+    assert weak.status_code == 400  # policy error, not a path-parsing 422
+    assert "valid integer" not in weak.text
+
+    reset = client.patch("/api/users/reset-password-by-email", json={
+        "email": email, "password": "Reset-Target-2026!",
+    })
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["email"] == email
+    assert reset.json()["must_change_password"] is True
+
+    missing = client.patch("/api/users/reset-password-by-email", json={
+        "email": f"missing-{uuid.uuid4().hex[:8]}@example.com", "password": "Reset-Target-2026!",
+    })
+    assert missing.status_code == 404
+
+
 def test_self_grant_blocked():
     response = client.post("/api/access-control/role-assignments", json={
         "subject": "local-development", "tier": "global_admin",
