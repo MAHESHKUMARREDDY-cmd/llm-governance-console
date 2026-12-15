@@ -58,6 +58,8 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
   const [regError, setRegError] = useState("");
   const [regSuccess, setRegSuccess] = useState("");
   const [regSubmitting, setRegSubmitting] = useState(false);
+  const [regStage, setRegStage] = useState<"form" | "otp" | "done">("form");
+  const [regOtpCode, setRegOtpCode] = useState("");
 
   const isOtpFlow = otpStage !== "none" && otpStage !== "verified";
 
@@ -132,16 +134,64 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
       if (!response.ok) {
         throw new Error(typeof body?.detail === "string" ? body.detail : "Registration failed.");
       }
-      setRegSuccess("Account created successfully. You can now sign in.");
-      setRegEmail("");
-      setRegName("");
+      // The backend only stages a PendingRegistration here and emails a code;
+      // the account itself is created by POST /api/auth/otp-verify. Move to
+      // the code-entry stage instead of claiming the account already exists.
+      setRegStage("otp");
+      setRegOtpCode("");
       setRegPassword("");
       setRegConfirmPassword("");
-      setTimeout(() => {
-        setShowRegister(false);
-      }, 1500);
+      setRegSuccess(`Verification code sent to ${regEmail.trim()}. Enter it below to complete registration.`);
     } catch (err) {
       setRegError(err instanceof Error ? err.message : "Registration failed.");
+    } finally {
+      setRegSubmitting(false);
+    }
+  };
+
+  const handleRegOtpSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setRegError("");
+    setRegSuccess("");
+    setRegSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/otp-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: regEmail.trim(), code: regOtpCode.trim(), purpose: "registration" }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Invalid verification code.");
+      }
+      setRegStage("done");
+      setRegOtpCode("");
+      setEmail(regEmail.trim());
+      setRegSuccess("Registration complete. You can now sign in.");
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : "Verification failed. Please try again.");
+    } finally {
+      setRegSubmitting(false);
+    }
+  };
+
+  const handleRegResend = async () => {
+    setRegError("");
+    setRegSuccess("");
+    setRegSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/otp-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: regEmail.trim(), purpose: "registration" }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Failed to resend the code.");
+      }
+      setRegSuccess("A new verification code has been sent to your email.");
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : "Failed to resend the code.");
     } finally {
       setRegSubmitting(false);
     }
@@ -430,9 +480,9 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
                   <span className="text-sm font-medium text-primary">Create Account</span>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Create a new account. You can sign in immediately after registration.
+                  Create a new account, verify your email with the code we send you, then sign in.
                 </p>
-                <form onSubmit={handleRegisterSubmit} className="space-y-4">
+                {regStage === "form" && (<form onSubmit={handleRegisterSubmit} className="space-y-4">
                   <div className="grid gap-2">
                     <label htmlFor="reg-name" className="text-sm font-medium">Full name</label>
                     <Input
@@ -497,14 +547,92 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
                     </p>
                   )}
                   <div className="flex items-center justify-between gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setShowRegister(false)} disabled={regSubmitting}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => { setShowRegister(false); setRegStage("form"); }} disabled={regSubmitting}>
                       Back to sign in
                     </Button>
                     <Button type="submit" className="w-full" disabled={regSubmitting}>
                       {regSubmitting ? "Creating account..." : "Create account"}
                     </Button>
                   </div>
-                </form>
+                </form>)}
+
+                {regStage === "otp" && (
+                  <form onSubmit={handleRegOtpSubmit} className="space-y-4">
+                    <div className="grid gap-2">
+                      <label htmlFor="reg-otp-code" className="text-sm font-medium">Verification code</label>
+                      <Input
+                        id="reg-otp-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={regOtpCode}
+                        onChange={(e) => setRegOtpCode(e.target.value.trim())}
+                        placeholder="123456"
+                        maxLength={6}
+                        required
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      A code was sent to <strong>{regEmail}</strong>. Enter it to complete registration. It expires in 10 minutes.
+                    </p>
+                    {regError && (
+                      <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+                        {regError}
+                      </p>
+                    )}
+                    {regSuccess && (
+                      <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+                        {regSuccess}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={handleRegResend} disabled={regSubmitting}>
+                        Resend code
+                      </Button>
+                      <Button type="submit" className="w-full" disabled={regSubmitting || regOtpCode.length !== 6}>
+                        {regSubmitting ? "Verifying..." : "Verify & create account"}
+                      </Button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={() => { setRegStage("form"); setRegError(""); setRegSuccess(""); }}
+                      disabled={regSubmitting}
+                      className="text-primary underline hover:text-primary focus:outline-none"
+                    >
+                      Back to registration details
+                    </Button>
+                  </form>
+                )}
+
+                {regStage === "done" && (
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 text-success">
+                      <CheckCircle className="h-5 w-5 text-success" />
+                      <span className="text-sm font-medium text-success">Registration complete.</span>
+                    </div>
+                    {regSuccess && (
+                      <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success" role="status">
+                        {regSuccess}
+                      </p>
+                    )}
+                    <Button
+                      type="button"
+                      className="w-full"
+                      onClick={() => {
+                        setShowRegister(false);
+                        setRegStage("form");
+                        setRegEmail("");
+                        setRegName("");
+                        setRegOtpCode("");
+                        setRegSuccess("");
+                      }}
+                    >
+                      Back to sign in
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -627,7 +755,7 @@ export function LoginPage({ defaultWorkspace = "internal", partnerOnly = false }
                   type="button"
                   variant="link"
                   size="sm"
-                  onClick={() => { setShowRegister(true); setError(""); }}
+                  onClick={() => { setShowRegister(true); setRegStage("form"); setRegError(""); setRegSuccess(""); setRegOtpCode(""); setError(""); }}
                   className="text-primary underline hover:text-primary focus:outline-none"
                 >
                   Create account
