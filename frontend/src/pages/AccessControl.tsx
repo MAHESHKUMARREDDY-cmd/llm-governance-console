@@ -103,6 +103,7 @@ export function AccessControl() {
   const [me, setMe] = useState<{ subject: string; tier: string | null; permissions: string[] } | null>(null);
   const [tenants, setTenants] = useState<Array<{ id: number; name: string; slug: string; status: string; created_at?: string }>>([]);
   const [assignments, setAssignments] = useState<Array<{ id: number; subject: string; tier: string; scope_type: string; is_active: boolean; granted_by: string }>>([]);
+  const [users, setUsers] = useState<Array<{ id: number; email: string; name?: string }>>([]);
   const [tenantName, setTenantName] = useState("");
   const [tenantSlug, setTenantSlug] = useState("");
   const [tenantMsg, setTenantMsg] = useState("");
@@ -130,6 +131,11 @@ export function AccessControl() {
     if (response?.ok) setAssignments(await response.json());
   };
 
+  const refreshUsers = async () => {
+    const response = await fetch("/api/users").catch(() => null);
+    if (response?.ok) setUsers(await response.json());
+  };
+
   useEffect(() => {
     fetch("/api/access-control/me")
       .then((r) => (r.ok ? r.json() : null))
@@ -137,6 +143,7 @@ export function AccessControl() {
       .catch(() => undefined);
     refreshTenants().catch(() => undefined);
     refreshAssignments().catch(() => undefined);
+    refreshUsers().catch(() => undefined);
   }, []);
 
   const canManageTenants = !!me && me.permissions.includes("tenant.manage");
@@ -337,7 +344,18 @@ export function AccessControl() {
                 <form onSubmit={handleGrantRole} className="flex flex-wrap items-end gap-2">
                   <div className="grid gap-1">
                     <label className="text-xs font-medium" htmlFor="grant-subject">Account email</label>
-                    <Input id="grant-subject" type="email" value={grantForm.subject} onChange={(e) => setGrantForm({ ...grantForm, subject: e.target.value })} placeholder="user@company.com" required className="w-56" />
+                    {users.length > 0 ? (
+                      <Select value={grantForm.subject} onValueChange={(v) => setGrantForm({ ...grantForm, subject: v })}>
+                        <SelectTrigger id="grant-subject" className="w-56"><SelectValue placeholder="Select a user" /></SelectTrigger>
+                        <SelectContent>
+                          {users.map((u) => (
+                            <SelectItem key={u.id} value={u.email}>{u.email}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input id="grant-subject" type="email" value={grantForm.subject} onChange={(e) => setGrantForm({ ...grantForm, subject: e.target.value })} placeholder="user@company.com" required className="w-56" />
+                    )}
                   </div>
                   <div className="grid gap-1">
                     <label className="text-xs font-medium">Tier</label>
@@ -412,7 +430,7 @@ export function AccessControl() {
                               ) : (
                                 <Badge variant={assignment.is_active ? "secondary" : "outline"}>{assignment.is_active ? "Active" : "Revoked"}</Badge>
                               )}
-                              {canResetPassword && (
+                              {canResetPassword && users.some((u) => u.email.toLowerCase() === assignment.subject.toLowerCase()) && (
                                 <Button variant="ghost" size="sm" onClick={() => { setResetMsg(""); setResetOk(false); setResetConfirm(false); setResetForm({ email: assignment.subject, password: "" }); }}>Reset password</Button>
                               )}
                             </div>

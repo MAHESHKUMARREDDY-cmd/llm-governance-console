@@ -3852,17 +3852,32 @@ def list_role_assignments(x: None = Depends(require_permission("identity.read"))
 def create_role_assignment(data: RoleAssignmentCreate, user: AuthenticatedUser = Depends(current_user), _check: None = Depends(require_permission("access.grant"))):
     if data.tier not in ROLE_PERMISSIONS:
         raise HTTPException(status_code=422, detail=f"Unknown tier '{data.tier}'")
-    if data.subject == user["subject"]:
+    subject = data.subject.strip()
+    if subject == user["subject"]:
         raise HTTPException(status_code=403, detail="Users cannot grant roles to themselves")
     caller_tier = user.get("tier") or "standard_user"
     if caller_tier != "global_admin" and TIER_RANK[data.tier] >= TIER_RANK[caller_tier]:
         raise HTTPException(status_code=403, detail="Cannot grant a tier at or above your own")
-    assignment = RoleAssignment(**data.model_dump(), granted_by=user["subject"])
     with Session(engine) as session:
         _rls_context(session, bypass=True)
+        payload = data.model_dump()
+        if "@" in subject:
+            # Email-shaped subjects are password-login identities: granting to
+            # an address with no account creates an orphan assignment whose
+            # password can never be reset (reset looks up the User row).
+            # OIDC subjects (no "@") may legitimately be pre-granted before
+            # the identity first signs in, so they keep the old behavior.
+            target = _find_user_by_email(session, subject)
+            if not target:
+                raise HTTPException(
+                    status_code=404,
+                    detail="User not found. Create the user account first (Users page), then grant the role.",
+                )
+            payload["subject"] = target.email
+        assignment = RoleAssignment(**payload, granted_by=user["subject"])
         session.add(assignment)
         _audit(session, user["subject"], "role_assignment.create", "role_assignment", None,
-               details={"subject": data.subject, "tier": data.tier, "scope_type": data.scope_type})
+               details={"subject": assignment.subject, "tier": data.tier, "scope_type": data.scope_type})
         session.commit()
         session.refresh(assignment)
         return RoleAssignmentRead.model_validate(assignment, from_attributes=True)
@@ -5208,7 +5223,7 @@ def reset_user_password_by_email(data: PasswordResetByEmail):
     with Session(engine) as session:
         record = session.scalars(select(User).where(User.email == email)).first()
         if not record:
-            raise HTTPException(status_code=404, detail="User not found")
+            raise HTTPException(status_code=404, detail="User not found. Create the user account first, then reset the password.")
         _set_user_password(record, data.password)
         record.must_change_password = True
         _revoke_user_tokens(session, record)

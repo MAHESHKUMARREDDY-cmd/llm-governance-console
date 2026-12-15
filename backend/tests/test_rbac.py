@@ -118,6 +118,30 @@ def test_self_grant_blocked():
     assert response.status_code == 403
 
 
+def test_grant_to_nonexistent_email_user_rejected():
+    """Email subjects must be existing accounts; OIDC subjects may pre-grant.
+
+    Regression: the AccessControl UI allowed granting a tier to any typed
+    email (e.g. temp@llm.com with no User row), after which password reset
+    for that subject failed with "User not found" — an orphan assignment.
+    """
+    missing = f"missing-{uuid.uuid4().hex[:8]}@example.com"
+    rejected = client.post("/api/access-control/role-assignments", json={
+        "subject": missing, "tier": "standard_user",
+    })
+    assert rejected.status_code == 404
+
+    email = f"grantee-{uuid.uuid4().hex[:8]}@example.com"
+    created_user = client.post("/api/users", json={"email": email, "name": "Grantee"})
+    assert created_user.status_code == 201
+
+    granted = client.post("/api/access-control/role-assignments", json={
+        "subject": email, "tier": "standard_user",
+    })
+    assert granted.status_code == 201, granted.text
+    assert granted.json()["subject"] == email
+
+
 def _enable_token_auth(monkeypatch, **tokens):
     monkeypatch.setattr(security, "AUTH_ENABLED", True)
     for name in [
