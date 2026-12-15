@@ -82,25 +82,25 @@
   }
 
   .dark {
-    --background: 142 25% 8%;
+    --background: 230 22% 8%;
     --foreground: 210 40% 98%;
-    --card: 142 25% 10%;
+    --card: 228 20% 13%;
     --card-foreground: 210 40% 98%;
-    --popover: 142 25% 10%;
+    --popover: 228 20% 13%;
     --popover-foreground: 210 40% 98%;
-    --primary: 142 35% 55%;
-    --primary-foreground: 142 25% 8%;
-    --secondary: 142 20% 15%;
+    --primary: 330 81% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 228 18% 18%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 142 20% 15%;
-    --muted-foreground: 142 15% 65%;
-    --accent: 142 20% 15%;
+    --muted: 228 18% 18%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 228 18% 20%;
     --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
+    --destructive: 0 72% 51%;
     --destructive-foreground: 210 40% 98%;
-    --border: 142 20% 20%;
-    --input: 142 20% 20%;
-    --ring: 142 35% 55%;
+    --border: 220 16% 24%;
+    --input: 220 16% 24%;
+    --ring: 330 81% 60%;
   }
 }
 
@@ -126,7 +126,8 @@
 
 @layer components {
   .app {
-    @apply flex min-h-screen;
+    @apply flex;
+    min-height: calc(100vh - 2rem);
   }
 
   .main-content {
@@ -231,11 +232,12 @@
   }
 
   .sidebar {
-    @apply bg-card border-r border-border flex flex-col h-screen sticky top-0 w-64 shrink-0;
+    @apply bg-black/20 border-r border-white/10 backdrop-blur-xl flex flex-col sticky top-0 w-64 shrink-0;
+    height: calc(100vh - 2rem);
   }
 
   .sidebar-header {
-    @apply p-6 border-b border-border;
+    @apply p-6 border-b border-white/10;
   }
 
   .sidebar-header h1 {
@@ -247,11 +249,11 @@
   }
 
   .nav-item {
-    @apply flex items-center gap-3 w-full px-3 py-2 rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-all;
+    @apply flex items-center gap-3 w-full px-3 py-2 rounded-full text-sm text-slate-400 hover:bg-white/5 hover:text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/60;
   }
 
   .nav-item.active {
-    @apply bg-primary text-primary-foreground font-medium;
+    @apply bg-pink-500 text-white font-semibold shadow-lg shadow-pink-500/25;
   }
 
   .modal-overlay {
@@ -286,10 +288,12 @@
 @media (max-width: 768px) {
   .app {
     @apply flex-col;
+    min-height: calc(100vh - 1rem);
   }
 
   .sidebar {
-    @apply h-auto w-full sticky top-0 z-20 border-r-0 border-b;
+    @apply w-full sticky top-0 z-20 border-r-0 border-b border-white/10;
+    height: auto;
   }
 
   .sidebar-header {
