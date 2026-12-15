@@ -1,5 +1,6 @@
 import { BrainCircuit, Server, Blocks, ScrollText, Plus, Check } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { PolicyMode, ResourceItem, TabId } from "./data";
 
 const FOCUS_RING =
@@ -38,21 +39,45 @@ export function ResourceCard({
   const running = item.status === "Running";
   const sandboxed = policy === "sandboxed";
 
+  // Subtle pointer-tracked tilt (±3.5°) with a specular highlight that follows
+  // the cursor via --mx/--my. Mouse-only and disabled for reduced-motion users.
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType !== "mouse") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const px = (event.clientX - rect.left) / rect.width;
+    const py = (event.clientY - rect.top) / rect.height;
+    const rotateY = ((px - 0.5) * 7).toFixed(2);
+    const rotateX = ((0.5 - py) * 7).toFixed(2);
+    event.currentTarget.style.transform = `perspective(900px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateY(-2px)`;
+    event.currentTarget.style.setProperty("--mx", `${px * 100}%`);
+    event.currentTarget.style.setProperty("--my", `${py * 100}%`);
+  };
+
+  const handlePointerLeave = (event: ReactPointerEvent<HTMLElement>) => {
+    event.currentTarget.style.transform = "";
+  };
+
   return (
     <article
       aria-label={`${item.name}, ${item.status}`}
-      className={`flex h-full flex-col rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),inset_0_-1px_0_rgba(0,0,0,0.25),0_10px_28px_-12px_rgba(0,0,0,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:border-white/[0.18] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_-1px_0_rgba(0,0,0,0.25),0_20px_40px_-12px_rgba(0,0,0,0.65)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      style={{ transformStyle: "preserve-3d" }}
+      className={`group relative flex h-full animate-fade-in flex-col rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),inset_0_-1px_0_rgba(0,0,0,0.25),0_10px_28px_-12px_rgba(0,0,0,0.55)] transition-all duration-200 hover:border-white/[0.18] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_-1px_0_rgba(0,0,0,0.25),0_20px_40px_-12px_rgba(0,0,0,0.65)] motion-reduce:transition-none ${
         attachedReplicas > 0 ? "ring-1 ring-inset ring-emerald-400/25" : ""
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3" style={{ transformStyle: "preserve-3d" }}>
         <span
           aria-hidden="true"
+          style={{ transform: "translateZ(26px)" }}
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${TAB_ACCENT[item.tab]} text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_18px_-6px_rgba(0,0,0,0.6)]`}
         >
           <Icon className="h-5 w-5" strokeWidth={1.8} />
         </span>
         <span
+          style={{ transform: "translateZ(18px)" }}
           className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${
             running
               ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
@@ -67,15 +92,15 @@ export function ResourceCard({
         </span>
       </div>
 
-      <h3 className="mt-3 truncate text-[15px] font-semibold text-[#F8FAFC]" title={item.name}>
+      <h3 className="mt-3 truncate text-[15px] font-semibold text-[#F8FAFC]" style={{ transform: "translateZ(14px)" }} title={item.name}>
         {item.name}
       </h3>
-      <p className="mt-0.5 truncate text-xs text-[#94A3B8]" title={item.detail}>
+      <p className="mt-0.5 truncate text-xs text-[#94A3B8]" style={{ transform: "translateZ(10px)" }} title={item.detail}>
         {item.detail}
       </p>
-      <p className="mt-2 font-mono text-xs font-medium text-[#CBD5E1]">{item.footprintLabel}</p>
+      <p className="mt-2 font-mono text-xs font-medium text-[#CBD5E1]" style={{ transform: "translateZ(10px)" }}>{item.footprintLabel}</p>
 
-      <div className="mt-auto flex items-center justify-between gap-2 pt-4">
+      <div className="mt-auto flex items-center justify-between gap-2 pt-4" style={{ transform: "translateZ(12px)" }}>
         <button
           type="button"
           role="switch"
@@ -126,6 +151,16 @@ export function ResourceCard({
           )}
         </button>
       </div>
+
+      {/* Cursor-tracking specular highlight — light source follows the pointer. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+        style={{
+          background:
+            "radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,0.10), transparent 45%)",
+        }}
+      />
     </article>
   );
 }

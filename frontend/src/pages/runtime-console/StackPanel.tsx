@@ -56,8 +56,13 @@ export function StackPanel({
   return (
     <section
       aria-labelledby="stack-heading"
-      className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-white/[0.02] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-1px_0_rgba(0,0,0,0.25),0_16px_40px_-16px_rgba(0,0,0,0.55)]"
+      className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-white/[0.02] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-1px_0_rgba(0,0,0,0.25),0_16px_40px_-16px_rgba(0,0,0,0.55)]"
     >
+      {/* Top-light accent edge — separates the panel from the page plane. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-pink-400/70 to-transparent"
+      />
       <div className="flex items-center justify-between gap-3">
         <h2 id="stack-heading" className="flex items-center gap-2 text-base font-semibold text-[#F8FAFC]">
           <Layers className="h-5 w-5 text-[#EC4899]" aria-hidden="true" />
@@ -91,7 +96,7 @@ export function StackPanel({
           {entries.map(({ item, replicas, policy }) => (
             <li
               key={item.id}
-              className="rounded-xl border border-white/[0.07] bg-gradient-to-b from-white/[0.05] to-white/[0.02] px-3.5 py-3 shadow-[inset_0_1px_2px_rgba(0,0,0,0.30),inset_0_1px_0_rgba(255,255,255,0.05)]"
+              className="rounded-xl border border-white/[0.07] bg-gradient-to-b from-white/[0.05] to-white/[0.02] px-3.5 py-3 shadow-[inset_0_1px_2px_rgba(0,0,0,0.30),inset_0_1px_0_rgba(255,255,255,0.05)] transition-all duration-200 hover:border-white/[0.14] hover:bg-white/[0.06] motion-reduce:transition-none"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -184,7 +189,7 @@ export function StackPanel({
         onClick={onDeploy}
         disabled={empty || deploying}
         aria-describedby={empty ? "deploy-hint" : undefined}
-        className={`mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] py-3 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_30px_rgba(236,72,153,0.35)] transition-all hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_12px_36px_rgba(236,72,153,0.5)] active:translate-y-px motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none ${FOCUS_RING}`}
+        className={`mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] py-3 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-3px_0_rgba(0,0,0,0.22),0_10px_30px_rgba(236,72,153,0.35)] transition-all hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-3px_0_rgba(0,0,0,0.22),0_12px_36px_rgba(236,72,153,0.5)] active:translate-y-0.5 active:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-1px_0_rgba(0,0,0,0.22),0_6px_18px_rgba(236,72,153,0.35)] motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none ${FOCUS_RING}`}
       >
         {deploying ? (
           <>

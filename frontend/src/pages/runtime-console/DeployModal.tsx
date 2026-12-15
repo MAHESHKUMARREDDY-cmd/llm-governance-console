@@ -134,7 +134,7 @@ export function DeployModal({ open, entries, totals, onClose }: DeployModalProps
         role="dialog"
         aria-modal="true"
         aria-labelledby="deploy-title"
-        className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-3xl border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_32px_90px_rgba(0,0,0,0.65)]"
+        className="relative flex max-h-[88vh] w-full max-w-2xl animate-slide-up flex-col rounded-3xl border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_32px_90px_rgba(0,0,0,0.65)]"
         style={{
           background:
             "linear-gradient(180deg, rgba(29,34,50,0.97) 0%, rgba(17,20,31,0.97) 100%)",
@@ -227,7 +227,7 @@ export function DeployModal({ open, entries, totals, onClose }: DeployModalProps
               <button
                 type="button"
                 onClick={() => setConfirmed(true)}
-                className={`rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] px-5 py-2.5 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_26px_rgba(236,72,153,0.4)] transition-all hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_32px_rgba(236,72,153,0.55)] active:translate-y-px motion-reduce:active:translate-y-0 ${FOCUS_RING}`}
+                className={`rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] px-5 py-2.5 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-3px_0_rgba(0,0,0,0.22),0_8px_26px_rgba(236,72,153,0.4)] transition-all hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-3px_0_rgba(0,0,0,0.22),0_10px_32px_rgba(236,72,153,0.55)] active:translate-y-0.5 active:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-1px_0_rgba(0,0,0,0.22),0_5px_16px_rgba(236,72,153,0.4)] motion-reduce:active:translate-y-0 ${FOCUS_RING}`}
               >
                 Confirm deploy
               </button>
