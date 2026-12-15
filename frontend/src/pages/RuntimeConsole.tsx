@@ -153,12 +153,15 @@ export function RuntimeConsole() {
 
       <div className="relative z-10 mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 lg:px-10 lg:py-8">
         <div
-          className="rounded-[28px] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)] sm:p-7"
+          className="rounded-[28px] p-5 sm:p-7"
           style={{
-            background: "rgba(22, 26, 38, 0.74)",
+            background:
+              "linear-gradient(180deg, rgba(31,36,53,0.84) 0%, rgba(20,24,38,0.78) 100%)",
             backdropFilter: "blur(24px)",
             WebkitBackdropFilter: "blur(24px)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
+            border: "1px solid rgba(255, 255, 255, 0.10)",
+            boxShadow:
+              "inset 0 1px 0 rgba(255,255,255,0.10), inset 0 -1px 0 rgba(0,0,0,0.35), 0 24px 80px rgba(0,0,0,0.50), 0 4px 24px rgba(0,0,0,0.35)",
           }}
         >
           {/* ── Top navigation ─────────────────────────────────────────── */}
@@ -191,7 +194,7 @@ export function RuntimeConsole() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => handleTabChange(tab.id)}
-                    className={`relative rounded-md px-2.5 pb-2.5 pt-1 text-sm font-medium transition-colors lg:px-3 ${
+                    className={`relative rounded-md px-2.5 pb-2.5 pt-1 text-sm font-medium transition-colors hover:bg-white/[0.05] lg:px-3 ${
                       active ? "text-white" : "text-[#94A3B8] hover:text-[#E2E8F0]"
                     } ${FOCUS_RING}`}
                   >
@@ -253,7 +256,7 @@ export function RuntimeConsole() {
                 </p>
               </div>
 
-              <div className="mt-7 grid min-h-[430px] content-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="mt-7 grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {filtered.length > 0 ? (
                   filtered.map((item) => (
                     <ResourceCard

@@ -234,6 +234,7 @@
   .sidebar {
     @apply bg-white border-r border-slate-200 flex flex-col sticky top-0 w-64 shrink-0;
     height: calc(100vh - 2rem);
+    box-shadow: 16px 0 32px -24px rgb(15 23 42 / 0.22);
   }
 
   .sidebar-header {

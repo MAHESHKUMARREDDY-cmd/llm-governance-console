@@ -56,7 +56,7 @@ export function StackPanel({
   return (
     <section
       aria-labelledby="stack-heading"
-      className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+      className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-white/[0.02] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-1px_0_rgba(0,0,0,0.25),0_16px_40px_-16px_rgba(0,0,0,0.55)]"
     >
       <div className="flex items-center justify-between gap-3">
         <h2 id="stack-heading" className="flex items-center gap-2 text-base font-semibold text-[#F8FAFC]">
@@ -91,7 +91,7 @@ export function StackPanel({
           {entries.map(({ item, replicas, policy }) => (
             <li
               key={item.id}
-              className="rounded-xl border border-white/[0.07] bg-white/[0.04] px-3.5 py-3"
+              className="rounded-xl border border-white/[0.07] bg-gradient-to-b from-white/[0.05] to-white/[0.02] px-3.5 py-3 shadow-[inset_0_1px_2px_rgba(0,0,0,0.30),inset_0_1px_0_rgba(255,255,255,0.05)]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -121,7 +121,7 @@ export function StackPanel({
                     onClick={() => onDecrement(item.id)}
                     disabled={replicas <= 1}
                     aria-label={`Decrease replicas for ${item.name}`}
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[#F8FAFC] transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35 ${FOCUS_RING}`}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_8px_rgba(0,0,0,0.35)] transition-all hover:bg-white/10 active:translate-y-px motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none ${FOCUS_RING}`}
                   >
                     <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -137,7 +137,7 @@ export function StackPanel({
                     onClick={() => onIncrement(item.id)}
                     disabled={replicas >= MAX_REPLICAS}
                     aria-label={`Increase replicas for ${item.name}`}
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[#F8FAFC] transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35 ${FOCUS_RING}`}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_8px_rgba(0,0,0,0.35)] transition-all hover:bg-white/10 active:translate-y-px motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none ${FOCUS_RING}`}
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -184,7 +184,7 @@ export function StackPanel({
         onClick={onDeploy}
         disabled={empty || deploying}
         aria-describedby={empty ? "deploy-hint" : undefined}
-        className={`mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] py-3 text-sm font-bold text-white shadow-[0_8px_30px_rgba(236,72,153,0.35)] transition-all hover:shadow-[0_0_28px_rgba(236,72,153,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none ${FOCUS_RING}`}
+        className={`mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] py-3 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_30px_rgba(236,72,153,0.35)] transition-all hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_12px_36px_rgba(236,72,153,0.5)] active:translate-y-px motion-reduce:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none ${FOCUS_RING}`}
       >
         {deploying ? (
           <>

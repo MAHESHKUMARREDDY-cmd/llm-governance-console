@@ -144,7 +144,7 @@ function saveCsv(rows: Array<Array<string | number>>) {
 const chartColors = ["#0369A1", "#0F766E", "#F59E0B", "#DC2626", "#64748B"];
 
 const glassCard =
-  "rounded-xl border-slate-200 bg-white text-slate-800 shadow-sm transition-colors hover:border-slate-300";
+  "rounded-xl border-slate-200 bg-gradient-to-b from-white to-slate-50 text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_2px_rgba(15,23,42,0.05),0_10px_30px_-12px_rgba(15,23,42,0.22)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_4px_rgba(15,23,42,0.06),0_18px_40px_-12px_rgba(15,23,42,0.28)] motion-reduce:transition-none motion-reduce:hover:translate-y-0";
 
 const enabledBadge = "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100";
 
@@ -270,7 +270,7 @@ export function OperationsDashboard() {
           <Button variant="outline" className="rounded-lg border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900" onClick={exportDashboard} disabled={!summary}>
             <Download className="mr-2 h-4 w-4" />Export CSV
           </Button>
-          <Button className="rounded-lg border-transparent bg-sky-700 px-5 text-white shadow-sm hover:bg-sky-800 focus-visible:ring-sky-600/50" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>
+          <Button className="rounded-lg border-transparent bg-sky-700 px-5 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_6px_16px_-6px_rgba(3,105,161,0.55)] transition-transform hover:bg-sky-800 focus-visible:ring-sky-600/50 active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>
             <RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} />Refresh
           </Button>
         </div>
@@ -293,15 +293,22 @@ export function OperationsDashboard() {
       )}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Live summary">
-        {metrics.map(({ label, value, detail, icon: Icon, tone }) => (
-          <Card key={label} className={glassCard}>
+        {metrics.map(({ label, value, detail, icon: Icon, tone }, index) => (
+          <Card
+            key={label}
+            className={
+              index === 0
+                ? cn(glassCard, "border-sky-200 bg-gradient-to-br from-white via-white to-sky-50 hover:border-sky-300")
+                : glassCard
+            }
+          >
             <CardContent className="flex items-start justify-between gap-3 p-5">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold tracking-[0.12em] text-slate-600 uppercase">{label}</p>
-                <p className="mt-2 text-[26px] leading-none font-semibold tracking-tight text-slate-900 tabular-nums">{value}</p>
+                <p className={cn("mt-2 text-[26px] leading-none font-semibold tracking-tight text-slate-900 tabular-nums", index === 0 && "text-sky-800")}>{value}</p>
                 <p className="mt-2 truncate text-xs text-slate-600">{detail}</p>
               </div>
-              <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-slate-50", tone)}><Icon className="h-[18px] w-[18px]" /></span>
+              <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-gradient-to-b from-white to-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_4px_10px_-4px_rgba(15,23,42,0.25)]", tone)}><Icon className="h-[18px] w-[18px]" /></span>
             </CardContent>
           </Card>
         ))}
@@ -414,7 +421,7 @@ export function OperationsDashboard() {
             {servers.length ? (
               <div className="space-y-3">
                 {servers.slice(0, 5).map(server => (
-                  <div key={server.id} className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div key={server.id} className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 shadow-[inset_0_1px_2px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.7)]">
                     <div className="min-w-0">
                       <p className="truncate font-medium text-slate-900">{server.name}</p>
                       <p className="truncate font-mono text-xs text-slate-600">{server.url}</p>
@@ -426,7 +433,7 @@ export function OperationsDashboard() {
                   <div className="space-y-2 border-t border-slate-200 pt-3">
                     <p className="text-xs font-medium text-slate-600">Discovered models</p>
                     {models.slice(0, 6).map(model => (
-                      <div key={model.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                      <div key={model.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm shadow-[inset_0_1px_2px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.7)]">
                         <div className="min-w-0">
                           <p className="truncate font-medium text-slate-900">{model.name}{model.tag ? `:${model.tag}` : ""}</p>
                           <p className="text-xs text-slate-600">{servers.find(server => server.id === model.server_id)?.name || "Unknown server"}</p>

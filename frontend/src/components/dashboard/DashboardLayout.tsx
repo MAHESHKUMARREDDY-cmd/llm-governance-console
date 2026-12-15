@@ -66,7 +66,7 @@ export function DashboardLayout() {
 
   return (
     <div className="relative min-h-screen bg-slate-100">
-      <div className="app relative z-10 m-2 rounded-2xl border border-slate-200 bg-slate-50 shadow-sm sm:m-4">
+      <div className="app relative z-10 m-2 rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_2px_rgba(15,23,42,0.06),0_24px_60px_-24px_rgba(15,23,42,0.35)] sm:m-4">
         <nav className="sidebar" aria-label="Primary">
           <div className="sidebar-header">
             <NavLink to="/" className="group flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600/50">

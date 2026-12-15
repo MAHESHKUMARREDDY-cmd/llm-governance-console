@@ -41,12 +41,14 @@ export function ResourceCard({
   return (
     <article
       aria-label={`${item.name}, ${item.status}`}
-      className="flex h-full flex-col rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors hover:border-white/[0.16] hover:bg-white/[0.06]"
+      className={`flex h-full flex-col rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),inset_0_-1px_0_rgba(0,0,0,0.25),0_10px_28px_-12px_rgba(0,0,0,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:border-white/[0.18] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_-1px_0_rgba(0,0,0,0.25),0_20px_40px_-12px_rgba(0,0,0,0.65)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+        attachedReplicas > 0 ? "ring-1 ring-inset ring-emerald-400/25" : ""
+      }`}
     >
       <div className="flex items-start justify-between gap-3">
         <span
           aria-hidden="true"
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${TAB_ACCENT[item.tab]} text-white shadow-lg`}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${TAB_ACCENT[item.tab]} text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_18px_-6px_rgba(0,0,0,0.6)]`}
         >
           <Icon className="h-5 w-5" strokeWidth={1.8} />
         </span>
@@ -84,7 +86,7 @@ export function ResourceCard({
         >
           <span
             aria-hidden="true"
-            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+            className={`relative h-5 w-9 shrink-0 rounded-full shadow-[inset_0_1px_3px_rgba(0,0,0,0.35)] transition-colors ${
               sandboxed ? "bg-[#EC4899]" : "bg-white/15 group-hover:bg-white/25"
             }`}
           >
@@ -107,7 +109,7 @@ export function ResourceCard({
               ? `${item.name} attached with ${attachedReplicas} replica${attachedReplicas === 1 ? "" : "s"}. Activate to add a replica.`
               : `Attach ${item.name} to session`
           }
-          className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${FOCUS_RING} ${
+          className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all active:translate-y-px motion-reduce:active:translate-y-0 ${FOCUS_RING} ${
             attachedReplicas > 0
               ? "bg-[#10B981]/15 text-emerald-300 ring-1 ring-inset ring-emerald-400/40 hover:bg-[#10B981]/25"
               : "bg-white/[0.07] text-[#F8FAFC] ring-1 ring-inset ring-white/10 hover:bg-[#EC4899] hover:ring-[#EC4899]"

@@ -134,8 +134,12 @@ export function DeployModal({ open, entries, totals, onClose }: DeployModalProps
         role="dialog"
         aria-modal="true"
         aria-labelledby="deploy-title"
-        className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-3xl border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
-        style={{ background: "rgba(22, 26, 38, 0.95)", backdropFilter: "blur(24px)" }}
+        className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-3xl border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_32px_90px_rgba(0,0,0,0.65)]"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(29,34,50,0.97) 0%, rgba(17,20,31,0.97) 100%)",
+          backdropFilter: "blur(24px)",
+        }}
       >
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
           <h2 id="deploy-title" className="text-base font-semibold text-[#F8FAFC]">
@@ -223,7 +227,7 @@ export function DeployModal({ open, entries, totals, onClose }: DeployModalProps
               <button
                 type="button"
                 onClick={() => setConfirmed(true)}
-                className={`rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] px-5 py-2.5 text-sm font-bold text-white shadow-[0_8px_30px_rgba(236,72,153,0.35)] transition-all hover:shadow-[0_0_24px_rgba(236,72,153,0.6)] ${FOCUS_RING}`}
+                className={`rounded-full bg-gradient-to-r from-[#EC4899] to-[#F43F5E] px-5 py-2.5 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_26px_rgba(236,72,153,0.4)] transition-all hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_32px_rgba(236,72,153,0.55)] active:translate-y-px motion-reduce:active:translate-y-0 ${FOCUS_RING}`}
               >
                 Confirm deploy
               </button>
