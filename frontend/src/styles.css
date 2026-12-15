@@ -59,26 +59,26 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 142 35% 45%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 142 20% 95%;
-    --secondary-foreground: 142 35% 25%;
-    --muted: 142 20% 95%;
-    --muted-foreground: 142 15% 45%;
-    --accent: 142 20% 95%;
-    --accent-foreground: 142 35% 25%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 142 20% 85%;
-    --input: 142 20% 85%;
-    --ring: 142 35% 45%;
-    --radius: 0.5rem;
+    --popover-foreground: 222 47% 11%;
+    --primary: 202 98% 32%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 25%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 19% 35%;
+    --accent: 210 40% 96%;
+    --accent-foreground: 222 47% 25%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 202 98% 32%;
+    --radius: 0.75rem;
   }
 
   .dark {
@@ -232,12 +232,12 @@
   }
 
   .sidebar {
-    @apply bg-black/20 border-r border-white/10 backdrop-blur-xl flex flex-col sticky top-0 w-64 shrink-0;
+    @apply bg-white border-r border-slate-200 flex flex-col sticky top-0 w-64 shrink-0;
     height: calc(100vh - 2rem);
   }
 
   .sidebar-header {
-    @apply p-6 border-b border-white/10;
+    @apply p-6 border-b border-slate-200;
   }
 
   .sidebar-header h1 {
@@ -249,11 +249,11 @@
   }
 
   .nav-item {
-    @apply flex items-center gap-2.5 w-full px-3 py-[9px] rounded-lg text-sm text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/60;
+    @apply flex items-center gap-2.5 w-full px-3 py-[9px] rounded-lg text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600/50;
   }
 
   .nav-item.active {
-    @apply bg-pink-500 text-white font-medium shadow-md shadow-pink-500/20;
+    @apply bg-sky-700 text-white font-medium shadow-sm;
   }
 
   .modal-overlay {
@@ -292,7 +292,7 @@
   }
 
   .sidebar {
-    @apply w-full sticky top-0 z-20 border-r-0 border-b border-white/10;
+    @apply w-full sticky top-0 z-20 border-r-0 border-b border-slate-200;
     height: auto;
   }
 
