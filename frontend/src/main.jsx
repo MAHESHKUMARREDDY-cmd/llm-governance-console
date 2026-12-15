@@ -66,7 +66,7 @@ function App() {
                 <Route path="/login" element={<LoginPage />} />
                 {/* Partner console: deliberately outside DashboardLayout (separate shell/audience). */}
                 <Route path="/partner" element={<PartnerConsole />} />
-                {/* VELVET runtime console: deliberately outside DashboardLayout (full-bleed dark shell). */}
+                {/* 4D ultrasound workstation: deliberately outside DashboardLayout (own medical shell). */}
                 <Route path="/runtime-console" element={<RuntimeConsole />} />
                 <Route element={<DashboardLayout />}>
                   <Route path="/dashboard" element={<Dashboard />} />
