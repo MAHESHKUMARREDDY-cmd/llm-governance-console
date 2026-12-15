@@ -109,7 +109,7 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
@@ -135,7 +135,7 @@
   }
 
   .container-main {
-    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8;
   }
 
   .page-header {
@@ -249,11 +249,11 @@
   }
 
   .nav-item {
-    @apply flex items-center gap-3 w-full px-3 py-2 rounded-full text-sm text-slate-400 hover:bg-white/5 hover:text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/60;
+    @apply flex items-center gap-2.5 w-full px-3 py-[9px] rounded-lg text-sm text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/60;
   }
 
   .nav-item.active {
-    @apply bg-pink-500 text-white font-semibold shadow-lg shadow-pink-500/25;
+    @apply bg-pink-500 text-white font-medium shadow-md shadow-pink-500/20;
   }
 
   .modal-overlay {

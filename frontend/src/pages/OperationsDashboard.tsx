@@ -144,7 +144,7 @@ function saveCsv(rows: Array<Array<string | number>>) {
 const chartColors = ["#EC4899", "#7C3AED", "#38BDF8", "#F59E0B", "#94A3B8"];
 
 const glassCard =
-  "rounded-2xl border-white/10 bg-white/[0.04] text-slate-100 shadow-none backdrop-blur-xl transition-colors hover:bg-white/[0.07]";
+  "rounded-2xl border-white/[0.08] bg-white/[0.03] text-slate-200 shadow-[0_12px_40px_-16px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05]";
 
 const enabledBadge = "border-pink-500/30 bg-pink-500/20 text-pink-300 hover:bg-pink-500/30";
 
@@ -219,12 +219,12 @@ export function OperationsDashboard() {
   }, [days, refreshKey]);
 
   const metrics = [
-    { label: "Monthly spend", value: summary ? formatCurrency(summary.monthly_cost) : "—", detail: `${summary?.subscription_count ?? 0} subscriptions`, icon: DollarSign, tone: "text-pink-300 bg-pink-500/15" },
-    { label: "Seat utilization", value: summary ? `${summary.seat_utilization.toFixed(1)}%` : "—", detail: "Active seats / entitled seats", icon: Users, tone: "text-sky-300 bg-sky-500/15" },
-    { label: "Virtual machines", value: summary ? `${summary.running_vms}/${summary.total_vms}` : "—", detail: `${summary?.total_hosts ?? 0} registered hosts`, icon: Cpu, tone: "text-purple-300 bg-purple-500/15" },
-    { label: "Open alerts", value: summary ? String(summary.active_alerts) : "—", detail: "Unacknowledged alerts", icon: AlertTriangle, tone: "text-rose-300 bg-rose-500/15" },
-    { label: "Ollama servers", value: summary ? String(summary.total_servers) : "—", detail: summary?.ollama_status ?? "Status unknown", icon: Server, tone: "text-orange-300 bg-orange-500/15" },
-    { label: "Local models", value: summary ? String(summary.total_models) : "—", detail: `${summary?.total_users ?? 0} active users`, icon: Database, tone: "text-teal-300 bg-teal-500/15" },
+    { label: "Monthly spend", value: summary ? formatCurrency(summary.monthly_cost) : "—", detail: `${summary?.subscription_count ?? 0} subscriptions`, icon: DollarSign, tone: "text-pink-300" },
+    { label: "Seat utilization", value: summary ? `${summary.seat_utilization.toFixed(1)}%` : "—", detail: "Active seats / entitled seats", icon: Users, tone: "text-sky-300" },
+    { label: "Virtual machines", value: summary ? `${summary.running_vms}/${summary.total_vms}` : "—", detail: `${summary?.total_hosts ?? 0} registered hosts`, icon: Cpu, tone: "text-purple-300" },
+    { label: "Open alerts", value: summary ? String(summary.active_alerts) : "—", detail: "Unacknowledged alerts", icon: AlertTriangle, tone: "text-rose-300" },
+    { label: "Ollama servers", value: summary ? String(summary.total_servers) : "—", detail: summary?.ollama_status ?? "Status unknown", icon: Server, tone: "text-orange-300" },
+    { label: "Local models", value: summary ? String(summary.total_models) : "—", detail: `${summary?.total_users ?? 0} active users`, icon: Database, tone: "text-teal-300" },
   ];
 
   const vmStatuses = Object.entries(vms.reduce<Record<string, number>>((counts, vm) => {
@@ -252,14 +252,14 @@ export function OperationsDashboard() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">Operations Dashboard</h1>
-          <p className="mt-1 text-slate-400">Live overview of your LLM services, subscriptions, alerts, and VM inventory.</p>
+          <h1 className="text-[28px] font-semibold tracking-tight text-white">Operations Dashboard</h1>
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-slate-400">Live overview of your LLM services, subscriptions, alerts, and VM inventory.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <label className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 text-sm text-slate-200 backdrop-blur-xl transition-colors hover:bg-white/10">
+          <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-slate-300 backdrop-blur-xl transition-colors hover:bg-white/[0.07]">
             Usage window
             <select className="bg-transparent py-2 text-slate-100 outline-none [&>option]:bg-[#161A26] [&>option]:text-slate-100" value={days} onChange={event => setDays(Number(event.target.value))}>
               <option value={7}>7 days</option>
@@ -267,10 +267,10 @@ export function OperationsDashboard() {
               <option value={90}>90 days</option>
             </select>
           </label>
-          <Button variant="outline" className="rounded-full border-white/10 bg-white/5 text-slate-200 backdrop-blur-xl hover:bg-white/10 hover:text-white" onClick={exportDashboard} disabled={!summary}>
+          <Button variant="outline" className="rounded-xl border-white/10 bg-white/[0.04] text-slate-200 backdrop-blur-xl hover:bg-white/[0.08] hover:text-white" onClick={exportDashboard} disabled={!summary}>
             <Download className="mr-2 h-4 w-4" />Export CSV
           </Button>
-          <Button className="rounded-full border-transparent bg-pink-500 text-white shadow-lg shadow-pink-500/25 hover:bg-pink-400" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>
+          <Button className="rounded-xl border-transparent bg-pink-500 px-5 text-white shadow-md shadow-pink-500/20 hover:bg-pink-400 focus-visible:ring-pink-500/60" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>
             <RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} />Refresh
           </Button>
         </div>
@@ -278,16 +278,16 @@ export function OperationsDashboard() {
 
       {error && <div className="rounded-xl border border-pink-500/30 bg-pink-500/10 px-4 py-3 text-sm text-pink-200" role="alert">Dashboard data is incomplete: {error}</div>}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Live summary">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Live summary">
         {metrics.map(({ label, value, detail, icon: Icon, tone }) => (
           <Card key={label} className={glassCard}>
-            <CardContent className="flex items-start justify-between gap-3 p-4">
+            <CardContent className="flex items-start justify-between gap-3 p-5">
               <div className="min-w-0">
-                <p className="text-sm text-slate-400">{label}</p>
-                <p className="mt-1 font-mono text-2xl font-semibold text-pink-400 tabular-nums">{value}</p>
-                <p className="mt-1 truncate text-xs text-slate-400">{detail}</p>
+                <p className="text-[11px] font-semibold tracking-[0.12em] text-slate-500 uppercase">{label}</p>
+                <p className="mt-2 text-[26px] leading-none font-semibold tracking-tight text-white tabular-nums">{value}</p>
+                <p className="mt-2 truncate text-xs text-slate-500">{detail}</p>
               </div>
-              <span className={cn("rounded-md p-2", tone)}><Icon className="h-5 w-5" /></span>
+              <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04]", tone)}><Icon className="h-[18px] w-[18px]" /></span>
             </CardContent>
           </Card>
         ))}
@@ -296,8 +296,8 @@ export function OperationsDashboard() {
       <section className="grid gap-4 xl:grid-cols-2">
         <Card className={glassCard}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">Subscription utilization</CardTitle>
-            <Button asChild variant="ghost" size="sm" className="rounded-full text-slate-300 hover:bg-white/10 hover:text-white"><Link to="/reports">Reports <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Subscription utilization</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"><Link to="/reports">Reports <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
           </CardHeader>
           <CardContent>
             {licenses.length ? (
@@ -318,8 +318,8 @@ export function OperationsDashboard() {
 
         <Card className={glassCard}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">Recorded usage ({days} days)</CardTitle>
-            <Button asChild variant="ghost" size="sm" className="rounded-full text-slate-300 hover:bg-white/10 hover:text-white"><Link to="/reports">Usage report <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Recorded usage ({days} days)</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"><Link to="/reports">Usage report <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
           </CardHeader>
           <CardContent>
             {usage.length ? (
@@ -344,18 +344,18 @@ export function OperationsDashboard() {
       <section className="grid gap-4 xl:grid-cols-3">
         <Card className={cn(glassCard, "xl:col-span-2")}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">Virtual machine inventory</CardTitle>
-            <Button asChild variant="outline" size="sm" className="rounded-full border-white/10 bg-white/5 text-slate-200 backdrop-blur-xl hover:bg-white/10 hover:text-white"><Link to="/vm">Open VM management</Link></Button>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Virtual machine inventory</CardTitle>
+            <Button asChild variant="outline" size="sm" className="rounded-lg border-white/10 bg-white/[0.04] text-slate-200 backdrop-blur-xl hover:bg-white/[0.08] hover:text-white"><Link to="/vm">Open VM management</Link></Button>
           </CardHeader>
           <CardContent className="space-y-4">
             {!hosts.length && <div className="rounded-xl border border-purple-500/20 bg-purple-500/20 p-3 text-sm text-purple-200">No VM hosts are configured. This app currently stores VM inventory; real provisioning needs an enabled hypervisor integration.</div>}
             {vms.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="border-b border-white/10 text-left text-slate-400"><th className="py-2 pr-3 font-medium">VM</th><th className="py-2 pr-3 font-medium">Host</th><th className="py-2 pr-3 font-medium">OS</th><th className="py-2 font-medium">State</th></tr></thead>
+                  <thead><tr className="border-b border-white/10 text-left text-[11px] font-semibold tracking-[0.12em] text-slate-500 uppercase"><th className="py-2 pr-3 font-medium">VM</th><th className="py-2 pr-3 font-medium">Host</th><th className="py-2 pr-3 font-medium">OS</th><th className="py-2 font-medium">State</th></tr></thead>
                   <tbody>{vms.slice(0, 6).map(vm => (
-                    <tr key={vm.id} className="border-b border-white/10 last:border-0">
-                      <td className="py-3 pr-3 font-medium">{vm.name}</td>
+                    <tr key={vm.id} className="border-b border-white/10 transition-colors last:border-0 hover:bg-white/[0.03]">
+                      <td className="py-3 pr-3 font-medium text-slate-100">{vm.name}</td>
                       <td className="py-3 pr-3">{hosts.find(host => host.id === vm.host_id)?.name || `Host ${vm.host_id}`}</td>
                       <td className="py-3 pr-3">{vm.os_type || "Not specified"}</td>
                       <td className="py-3"><Badge className={vm.status === "running" ? enabledBadge : undefined} variant={vm.status === "running" ? "default" : vm.status === "error" ? "destructive" : "secondary"}>{vm.status}</Badge></td>
@@ -369,7 +369,7 @@ export function OperationsDashboard() {
 
         <Card className={glassCard}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">VM state</CardTitle>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">VM state</CardTitle>
             <Cpu className="h-4 w-4 text-slate-400" />
           </CardHeader>
           <CardContent>
@@ -393,8 +393,8 @@ export function OperationsDashboard() {
       <section className="grid gap-4 xl:grid-cols-2">
         <Card className={glassCard}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">Ollama model inventory</CardTitle>
-            <Button asChild variant="ghost" size="sm" className="rounded-full text-slate-300 hover:bg-white/10 hover:text-white"><Link to="/ollama">Manage servers <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Ollama model inventory</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"><Link to="/ollama">Manage servers <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
           </CardHeader>
           <CardContent>
             {servers.length ? (
@@ -432,15 +432,15 @@ export function OperationsDashboard() {
 
         <Card className={glassCard}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">Upcoming renewals</CardTitle>
-            <Button asChild variant="ghost" size="sm" className="rounded-full text-slate-300 hover:bg-white/10 hover:text-white"><Link to="/subscriptions">Subscriptions <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Upcoming renewals</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"><Link to="/subscriptions">Subscriptions <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
           </CardHeader>
           <CardContent>
             {renewals.length ? (
               <div className="space-y-3">
                 {renewals.slice(0, 5).map(renewal => (
                   <div key={renewal.subscription_id} className="flex items-center justify-between gap-4 border-b border-white/10 pb-3 last:border-0 last:pb-0">
-                    <div><p className="font-medium">{renewal.product}</p><p className="text-xs text-slate-400">{renewal.tier} · {new Date(`${renewal.renewal_date}T00:00:00`).toLocaleDateString()}</p></div>
+                    <div><p className="font-medium text-slate-100">{renewal.product}</p><p className="text-xs text-slate-400">{renewal.tier} · {new Date(`${renewal.renewal_date}T00:00:00`).toLocaleDateString()}</p></div>
                     <Badge variant={renewal.days_until_renewal <= 14 ? "destructive" : "secondary"}>{renewal.days_until_renewal} days</Badge>
                   </div>
                 ))}
@@ -453,8 +453,8 @@ export function OperationsDashboard() {
       <section className="grid gap-4 xl:grid-cols-3">
         <Card className={cn(glassCard, "xl:col-span-2")}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-base">Active alerts</CardTitle>
-            <div className="flex items-center gap-2"><Badge variant={alerts.length ? "destructive" : "secondary"}>{alerts.length} open</Badge><Button asChild variant="ghost" size="sm" className="rounded-full text-slate-300 hover:bg-white/10 hover:text-white"><Link to="/reports">Reports</Link></Button></div>
+            <CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Active alerts</CardTitle>
+            <div className="flex items-center gap-2"><Badge variant={alerts.length ? "destructive" : "secondary"}>{alerts.length} open</Badge><Button asChild variant="ghost" size="sm" className="rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"><Link to="/reports">Reports</Link></Button></div>
           </CardHeader>
           <CardContent>
             {alerts.length ? <div className="space-y-3">{alerts.map(alert => (
@@ -467,7 +467,7 @@ export function OperationsDashboard() {
         </Card>
 
         <Card className={glassCard}>
-          <CardHeader><CardTitle className="text-base">Service status</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-[15px] font-semibold tracking-tight text-slate-100">Service status</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 text-sm"><Activity className="h-4 w-4 text-slate-400" />API service</span><Badge className={apiStatus === "ok" ? enabledBadge : undefined} variant={apiStatus === "ok" ? "default" : "destructive"}>{apiStatus}</Badge></div>
             <div className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 text-sm"><Server className="h-4 w-4 text-slate-400" />Ollama</span><Badge className={summary?.ollama_status === "online" ? enabledBadge : undefined} variant={summary?.ollama_status === "online" ? "default" : "secondary"}>{summary?.ollama_status || "unknown"}</Badge></div>
@@ -478,13 +478,13 @@ export function OperationsDashboard() {
       </section>
 
       <section aria-label="Quick actions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/vm"><span className="flex items-center gap-3"><Cpu className="h-5 w-5" /><span className="text-left"><span className="block font-medium">VM management</span><span className="block text-xs text-slate-400">Hosts and VM inventory</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/subscriptions"><span className="flex items-center gap-3"><DollarSign className="h-5 w-5" /><span className="text-left"><span className="block font-medium">Subscriptions</span><span className="block text-xs text-slate-400">Costs, seats, renewals</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/users"><span className="flex items-center gap-3"><Users className="h-5 w-5" /><span className="text-left"><span className="block font-medium">Users and access</span><span className="block text-xs text-slate-400">Assignments and seats</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/platforms"><span className="flex items-center gap-3"><Cloud className="h-5 w-5" /><span className="text-left"><span className="block font-medium">Platforms</span><span className="block text-xs text-slate-400">LLM provider inventory</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/ollama"><span className="flex items-center gap-3"><Server className="h-5 w-5" /><span className="text-left"><span className="block font-medium">Ollama servers</span><span className="block text-xs text-slate-400">Model discovery and health</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/api-keys"><span className="flex items-center gap-3"><Key className="h-5 w-5" /><span className="text-left"><span className="block font-medium">API key inventory</span><span className="block text-xs text-slate-400">Metadata and scopes</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
-        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/10 bg-white/[0.04] py-4 text-slate-200 backdrop-blur-xl hover:bg-white/[0.07] hover:text-white"><Link to="/reports"><span className="flex items-center gap-3"><CalendarDays className="h-5 w-5" /><span className="text-left"><span className="block font-medium">Reports</span><span className="block text-xs text-slate-400">Usage and license reports</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/vm"><span className="flex items-center gap-3.5"><Cpu className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">VM management</span><span className="block text-xs text-slate-500">Hosts and VM inventory</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/subscriptions"><span className="flex items-center gap-3.5"><DollarSign className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">Subscriptions</span><span className="block text-xs text-slate-500">Costs, seats, renewals</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/users"><span className="flex items-center gap-3.5"><Users className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">Users and access</span><span className="block text-xs text-slate-500">Assignments and seats</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/platforms"><span className="flex items-center gap-3.5"><Cloud className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">Platforms</span><span className="block text-xs text-slate-500">LLM provider inventory</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/ollama"><span className="flex items-center gap-3.5"><Server className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">Ollama servers</span><span className="block text-xs text-slate-500">Model discovery and health</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/api-keys"><span className="flex items-center gap-3.5"><Key className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">API key inventory</span><span className="block text-xs text-slate-500">Metadata and scopes</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
+        <Button asChild variant="outline" className="h-auto justify-between rounded-2xl border-white/[0.08] bg-white/[0.03] py-4 text-slate-300 backdrop-blur-xl transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-white"><Link to="/reports"><span className="flex items-center gap-3.5"><CalendarDays className="h-5 w-5 text-pink-300" /><span className="text-left"><span className="block text-sm font-medium text-slate-100">Reports</span><span className="block text-xs text-slate-500">Usage and license reports</span></span></span><ArrowRight className="h-4 w-4" /></Link></Button>
       </section>
     </div>
   );
