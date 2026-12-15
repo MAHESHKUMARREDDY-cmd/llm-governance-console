@@ -309,24 +309,3 @@
     @apply w-auto shrink-0;
   }
 }
-
-/* Ultrasound report printing: only the report card is printed (A4 portrait). */
-@media print {
-  .us-no-print {
-    display: none !important;
-  }
-
-  .us-root {
-    height: auto !important;
-    display: block !important;
-    background: #ffffff !important;
-  }
-
-  .us-main {
-    overflow: visible !important;
-  }
-
-  body {
-    background: #ffffff !important;
-  }
-}
