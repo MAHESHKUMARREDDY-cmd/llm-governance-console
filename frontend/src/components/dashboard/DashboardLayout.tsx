@@ -7,7 +7,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  ScanLine,
   Server,
   ServerCog,
   Settings,
@@ -51,7 +50,6 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: "reports", label: "Reports", icon: BarChart3 },
       { id: "feature-preview", label: "Feature Preview", icon: Sparkles },
-      { id: "runtime-console", label: "Ultrasound Viewer", icon: ScanLine },
     ],
   },
   {

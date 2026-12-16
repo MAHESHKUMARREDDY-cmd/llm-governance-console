@@ -66,8 +66,6 @@ function App() {
                 <Route path="/login" element={<LoginPage />} />
                 {/* Partner console: deliberately outside DashboardLayout (separate shell/audience). */}
                 <Route path="/partner" element={<PartnerConsole />} />
-                {/* VELVET runtime console: deliberately outside DashboardLayout (full-bleed dark shell). */}
-                <Route path="/runtime-console" element={<RuntimeConsole />} />
                 <Route element={<DashboardLayout />}>
                   <Route path="/dashboard" element={<Dashboard />} />
                   <Route path="/ollama" element={<OllamaServers />} />
@@ -108,7 +106,6 @@ const VMDashboard = React.lazy(() => import("./pages/VMDashboard").then(m => ({ 
 const Settings = React.lazy(() => import("./pages/Settings").then(m => ({ default: m.Settings })));
 const FeaturePreview = React.lazy(() => import("./pages/FeaturePreview").then(m => ({ default: m.FeaturePreview })));
 const ResetPassword = React.lazy(() => import("./pages/ResetPassword").then(m => ({ default: m.ResetPassword })));
-const RuntimeConsole = React.lazy(() => import("./pages/RuntimeConsole").then(m => ({ default: m.RuntimeConsole })));
 
 createRoot(document.getElementById("root")).render(
   <React.Suspense fallback={<div className="flex items-center justify-center h-screen">Loading...</div>}>
