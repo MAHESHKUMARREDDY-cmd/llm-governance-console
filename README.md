@@ -79,6 +79,8 @@ docker compose up -d --build
 - SQLite data is kept in the `backend-data` volume at `/app/data`.
 - Upgrading from a stack that kept the database at `/app` needs one file move; see [docs/runbook.md](docs/runbook.md).
 
+If `http://localhost:8080` refuses to connect, start the stack with `docker compose up -d`.
+
 A new stack starts with no user account, so no password can sign in. Create the first admin
 before the first start:
 
