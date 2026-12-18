@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+const GLASS =
+  "rounded-2xl border border-slate-200/70 bg-white/60 shadow-[0_8px_32px_-16px_rgba(15,23,42,0.22)] backdrop-blur-[14px] transition-colors dark:border-white/10 dark:bg-slate-900/60";
+
 export function VMOrchestrationPanel() {
   const [template, setTemplate] = useState("ollama-golden-template");
   const [name, setName] = useState("ollama-demo-node");
@@ -23,8 +26,13 @@ export function VMOrchestrationPanel() {
   };
 
   return (
-    <Card>
-      <CardHeader><CardTitle>Libvirt orchestration</CardTitle></CardHeader>
+    <Card className={GLASS}>
+      <CardHeader>
+        <CardTitle className="text-base text-slate-900 dark:text-white">Libvirt orchestration</CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Actions target the VM named in the form and are executed by the configured backend.
+        </p>
+      </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div><Label htmlFor="vm-template">Golden template</Label><Input id="vm-template" value={template} onChange={(event) => setTemplate(event.target.value)} /></div>
@@ -39,8 +47,10 @@ export function VMOrchestrationPanel() {
           <div className="flex items-end gap-2"><Button variant="outline" onClick={() => run(async () => { const data = await request(`/api/vms/${encodeURIComponent(name)}/backups`); setBackups(data.backups || []); return data; })}>List backups</Button><Button onClick={() => run(() => request(`/api/vms/${encodeURIComponent(name)}/backup`, { snapshot, description: "Console-created atomic snapshot" }))}>Create backup</Button></div>
           <div className="flex items-end"><Button variant="outline" onClick={() => run(() => request(`/api/vms/${encodeURIComponent(name)}/restore`, { snapshot }))}>Restore snapshot</Button></div>
         </div>
-        <div className="text-sm text-muted-foreground">Backups: {backups.length ? backups.join(", ") : "none loaded"}</div>
-        {message && <pre className="rounded bg-muted p-3 text-xs whitespace-pre-wrap break-all">{message}</pre>}
+        <div className="text-sm text-slate-600 dark:text-slate-400">Backups: {backups.length ? backups.join(", ") : "none loaded"}</div>
+        <div aria-live="polite">
+          {message && <pre className="rounded-xl bg-slate-100/80 p-3 text-xs whitespace-pre-wrap break-all text-slate-700 dark:bg-white/5 dark:text-slate-300">{message}</pre>}
+        </div>
       </CardContent>
     </Card>
   );
