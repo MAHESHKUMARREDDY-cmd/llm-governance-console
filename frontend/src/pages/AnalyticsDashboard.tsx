@@ -201,7 +201,7 @@ function Sparkline({ data, color }: { data: ChartPoint[]; color: string }) {
   );
 }
 
-export default function AnalyticsDashboard() {
+export function AnalyticsDashboard() {
   const [dark, setDark] = useState(false);
   const [scrubberIndex, setScrubberIndex] = useState(SNAPSHOTS.length - 1);
   const [drillDown, setDrillDown] = useState(false);

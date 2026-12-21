@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
 import {
   BarChart3,
   ClipboardList,
@@ -44,7 +44,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "Infrastructure",
     items: [
       { id: "ollama", label: "Ollama Servers", icon: Server },
-      { id: "models-agents", label: "Models &amp; agents", icon: Bot },
+      { id: "models-agents", label: "Models & agents", icon: Bot },
       { id: "deployments", label: "Deployments", icon: Monitor },
       { id: "platforms", label: "Platforms", icon: Cloud },
       { id: "vm", label: "VM Management", icon: ServerCog },
@@ -56,7 +56,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       { id: "subscriptions", label: "Subscriptions", icon: ClipboardList },
       { id: "policies", label: "Policies", icon: FileText },
       { id: "users", label: "Users", icon: Users },
-      { id: "access-control", label: "Access &amp; Roles", icon: ShieldCheck },
+      { id: "access-control", label: "Access & Roles", icon: ShieldCheck },
       { id: "api-keys", label: "API Keys", icon: KeyRound },
     ],
   },
@@ -87,7 +87,6 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
 ];
 
 export function DashboardLayout() {
-  const location = useLocation();
   const email = window.localStorage.getItem("auth_email") || "";
   const audience = window.localStorage.getItem("auth_audience") || "internal";
   const orgName = window.localStorage.getItem("auth_org") || "Your organization";
@@ -140,7 +139,11 @@ export function DashboardLayout() {
 
   return (
     <div className="relative min-h-screen bg-background text-foreground antialiased">
-      <nav className="sidebar fixed inset-y-0 left-0 z-40 flex flex-col w-[244px] shrink-0 border-r border-border bg-surface backdrop-blur-md transition-transform duration-300 -translate-x-full sm:translate-x-0 sm:static sm:inset-0 sm:relative">
+      <nav className={cn(
+          "sidebar fixed inset-y-0 left-0 z-40 flex flex-col w-[244px] shrink-0 border-r border-border bg-surface backdrop-blur-md transition-transform duration-300 sm:static sm:inset-0 sm:relative",
+          sidebarOpen ? "translate-x-0" : "-translate-x-full",
+          "sm:translate-x-0",
+        )}>
         <div className="flex flex-col h-full">
           <div className="sidebar-header flex items-center gap-3 px-5 py-4 border-b border-border">
             <NavLink to="/" className="group flex items-center gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
@@ -168,6 +171,7 @@ export function DashboardLayout() {
                     <li key={tab.id}>
                       <NavLink
                         to={`/${tab.id}`}
+                        onClick={() => setSidebarOpen(false)}
                         className={({ isActive: active }) => cn(
                           "flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm transition-colors",
                           active ? "bg-primary text-white font-medium shadow-sm" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -229,7 +233,15 @@ export function DashboardLayout() {
         </div>
       </nav>
 
-      <div className="fixed inset-y-0 left-0 z-50 hidden sm:hidden bg-black/40 backdrop-blur-sm transition-opacity duration-300" aria-hidden="true" />
+      <button
+        type="button"
+        aria-label="Close navigation"
+        onClick={() => setSidebarOpen(false)}
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 w-full bg-black/40 backdrop-blur-sm transition-opacity duration-300 sm:hidden",
+          sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0",
+        )}
+      />
 
       <main className="main-content min-h-screen flex flex-col sm:pl-[244px]">
         <header className="sticky top-0 z-20 flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-background/80 backdrop-blur-sm sm:px-6 lg:px-8">

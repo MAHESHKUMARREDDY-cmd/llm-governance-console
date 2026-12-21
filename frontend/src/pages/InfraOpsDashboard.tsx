@@ -240,7 +240,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export default function InfraOpsDashboard() {
+export function InfraOpsDashboard() {
   const [theme, setTheme] = useState<Theme>("dark");
   const [scrubberIndex, setScrubberIndex] = useState(SNAPSHOTS.length - 1);
   const [activeNav, setActiveNav] = useState("Dashboard");

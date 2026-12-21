@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -61,7 +61,7 @@ function AuthGate({ children, surface }) {
   }
   return (
     <ErrorBoundary fallback={<div className="flex items-center justify-center h-screen text-red-600">Authenticated page failed to load.</div>}>
-      {children}
+      <Outlet />
     </ErrorBoundary>
   );
 }

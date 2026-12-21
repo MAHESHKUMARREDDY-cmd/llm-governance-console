@@ -131,7 +131,7 @@ const QUICK_LINKS = [
   },
 ];
 
-export default function OperationsDashboard() {
+export function OperationsDashboard() {
   const [metrics, setMetrics] = useState<DashboardMetrics>(DEFAULT_METRICS);
   const [timeRange, setTimeRange] = useState<TimeRange>("30D");
   const [currency, setCurrency] = useState<"USD" | "INR">("USD");
