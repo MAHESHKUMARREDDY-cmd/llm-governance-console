@@ -19,6 +19,7 @@ import {
   Monitor,
   Database,
   Terminal,
+  FileText,
 } from "lucide-react";
 import {
   Nav,

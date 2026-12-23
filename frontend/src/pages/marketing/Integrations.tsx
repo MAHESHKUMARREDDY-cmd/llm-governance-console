@@ -9,6 +9,7 @@ import {
   Globe,
   RefreshCw,
   Settings,
+  AlertTriangle,
 } from "lucide-react";
 import {
   Nav,

@@ -148,6 +148,8 @@ export function OperationsDashboard() {
     return `$${usd.toLocaleString("en-US")}`;
   };
 
+  const systemStatus = metrics.openAlerts > 0 ? "attention" : "healthy";
+
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
@@ -232,6 +234,31 @@ export function OperationsDashboard() {
 
   return (
     <div className="space-y-8">
+      {/* System Status Banner */}
+      <div
+        className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
+          systemStatus === "healthy"
+            ? "border-emerald-200/70 bg-emerald-50/50 text-emerald-800"
+            : "border-amber-200/70 bg-amber-50/50 text-amber-900"
+        }`}
+      >
+        <span
+          className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+            systemStatus === "healthy" ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+          }`}
+        />
+        <span className="font-medium">
+          {systemStatus === "healthy"
+            ? "All systems operational — no open alerts"
+            : `${metrics.openAlerts} alert${metrics.openAlerts > 1 ? "s" : ""} require attention`}
+        </span>
+        <span className="ml-auto hidden text-xs opacity-70 sm:inline">
+          {metrics.ollamaNode?.enabled
+            ? `${metrics.ollamaNode.name} · ${metrics.localModels} model${metrics.localModels !== 1 ? "s" : ""} loaded`
+            : "No Ollama node connected"}
+        </span>
+      </div>
+
       {/* 1. LIVE HEADER */}
       <header className="flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
@@ -506,15 +533,13 @@ export function OperationsDashboard() {
       {/* 4. ACTIONABLE EMPTY STATES ROW */}
       <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
         <div className="flex flex-col justify-between rounded-xl border border-dashed border-border bg-card p-5">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">
-                Subscription utilization
-              </h3>
-              <CreditCard className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              No subscription records yet. Usage is never estimated from sample data.
+          <div className="flex flex-col items-center justify-center py-4 text-center">
+            <CreditCard className="h-8 w-8 text-muted-foreground" />
+            <p className="mt-3 text-sm font-medium text-foreground">
+              No subscription records yet
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+              Usage is never estimated from sample data. Add a subscription to start tracking costs.
             </p>
           </div>
           <a
@@ -526,15 +551,13 @@ export function OperationsDashboard() {
         </div>
 
         <div className="flex flex-col justify-between rounded-xl border border-dashed border-amber-200/80 bg-amber-50/20 p-5">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">
-                Virtual machine inventory
-              </h3>
-              <Server className="h-4 w-4 text-amber-400" />
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              No hypervisor hosts or VM instances registered yet. Connect a host to start live CPU/GPU polling.
+          <div className="flex flex-col items-center justify-center py-4 text-center">
+            <Server className="h-8 w-8 text-amber-400" />
+            <p className="mt-3 text-sm font-medium text-foreground">
+              No hypervisor hosts registered
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+              Connect a Proxmox, VMware, or KVM host to start live CPU/GPU polling.
             </p>
           </div>
           <a

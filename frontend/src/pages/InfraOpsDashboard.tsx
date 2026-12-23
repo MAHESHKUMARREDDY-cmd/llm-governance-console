@@ -206,7 +206,7 @@ function MetricCard({ label, value, unit, delta, icon: Icon, accent }: {
   icon: React.ElementType;
   accent: string;
 }) {
-  const IconC = icon;
+  const IconC = Icon;
   return (
     <GlassCard className="p-5 group relative overflow-hidden">
       <div className={cn("absolute right-4 top-4 h-10 w-10 rounded-full bg-opacity-10 flex items-center justify-center", accent)}>

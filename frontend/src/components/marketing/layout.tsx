@@ -1,4 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
+import { useState } from "react";
+import type { ElementType, ReactNode } from "react";
 import {
   LayoutDashboard,
   ServerCog,
@@ -28,7 +30,7 @@ const NAV_LINKS = [
   { label: "Pricing", href: "#pricing", icon: DollarSign },
 ];
 
-const ICONS: Record<string, React.ElementType> = {
+const ICONS: Record<string, ElementType> = {
   LayoutDashboard,
   ServerCog,
   ShieldCheck,
@@ -51,7 +53,7 @@ interface NavProps {}
 
 export function Nav() {
   const location = useLocation();
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = useState(false);
 
   return (
     <nav
@@ -266,7 +268,7 @@ export function Section({
   className,
   bg = "white",
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   className?: string;
   bg?: "white" | "muted";
 }) {
