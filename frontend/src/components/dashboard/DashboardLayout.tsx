@@ -16,6 +16,7 @@ import {
   Sun,
   Users,
   AlertTriangle,
+  Activity,
   Bot,
   CreditCard,
   FileText,
@@ -66,6 +67,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
       { id: "reports", label: "Reports", icon: BarChart3 },
       { id: "evaluations", label: "Evaluations", icon: AlertTriangle },
       { id: "feature-preview", label: "Feature Preview", icon: Sparkles },
+      { id: "crud-smoke-check", label: "CRUD smoke checks", icon: Activity },
     ],
   },
   {
@@ -138,11 +140,10 @@ export function DashboardLayout() {
   const isActive = (id: string) => location.pathname === `/${id}` || location.pathname.startsWith(`/${id}/`);
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground antialiased">
+    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground antialiased">
       <nav className={cn(
-          "sidebar fixed inset-y-0 left-0 z-40 flex flex-col w-[244px] shrink-0 border-r border-border bg-surface backdrop-blur-md transition-transform duration-300 sm:static sm:inset-0 sm:relative",
+          "sidebar fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col border-r border-border bg-surface backdrop-blur-md transition-transform duration-300 md:static md:inset-auto md:translate-x-0 md:overflow-y-auto",
           sidebarOpen ? "translate-x-0" : "-translate-x-full",
-          "sm:translate-x-0",
         )}>
         <div className="flex flex-col h-full">
           <div className="sidebar-header flex items-center gap-3 px-5 py-4 border-b border-border">
@@ -238,29 +239,29 @@ export function DashboardLayout() {
         aria-label="Close navigation"
         onClick={() => setSidebarOpen(false)}
         className={cn(
-          "fixed inset-y-0 left-0 z-30 w-full bg-black/40 backdrop-blur-sm transition-opacity duration-300 sm:hidden",
+          "fixed inset-0 z-30 bg-black/40 backdrop-blur-sm transition-opacity duration-300 md:hidden",
           sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       />
 
-      <main className="main-content min-h-screen flex flex-col sm:pl-[244px]">
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-background/80 backdrop-blur-sm sm:px-6 lg:px-8">
+      <main className="main-content flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-4 border-b border-border bg-background/80 px-4 py-4 backdrop-blur-sm sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-2 rounded-lg text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+              className="p-2 rounded-lg text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
               aria-label="Open navigation"
               aria-expanded={sidebarOpen}
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-0">
+            <div className="min-w-0">
               <h1 className="font-display text-sm font-bold tracking-tight text-foreground">Operations Console</h1>
-              <p className="hidden sm:block text-[11px] text-muted-foreground">Unified view of LLM services, subscriptions, and VM inventory.</p>
+              <p className="mt-1 hidden text-sm text-muted-foreground sm:block">Unified view of LLM services, subscriptions, and VM inventory.</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={toggleTheme}
@@ -290,7 +291,7 @@ export function DashboardLayout() {
           </div>
         </header>
 
-        <div className="flex-1 container-main">
+        <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background p-4 sm:p-6">
           <Outlet />
         </div>
       </main>

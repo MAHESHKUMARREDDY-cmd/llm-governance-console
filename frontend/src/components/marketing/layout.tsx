@@ -74,7 +74,7 @@ export function Nav() {
 
           <div className="hidden md:flex items-center gap-1">
             {NAV_LINKS.map((link) => {
-              const Icon = ICONS[link.icon];
+              const Icon = link.icon;
               const isActive = location.pathname === link.href || location.pathname.startsWith(link.href + "/");
               return (
                 <Link
@@ -149,7 +149,7 @@ export function Nav() {
             </div>
             <div className="p-6 space-y-6">
               {NAV_LINKS.map((link) => {
-                const Icon = ICONS[link.icon];
+                const Icon = link.icon;
                 return (
                   <Link
                     key={link.label}

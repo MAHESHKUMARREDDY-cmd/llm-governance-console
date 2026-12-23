@@ -1,159 +1,64 @@
-import { ChangeEvent, useMemo, useState } from "react";
-import { FileText, Lightbulb, Upload, WandSparkles } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, FileText, RefreshCw } from "lucide-react";
+import { apiJson } from "@/lib/api";
+import { isDemoMode } from "@/lib/demoApi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-const DEFAULT_DOCUMENT = `# LLM Governance Console
-
-## Hybrid LLM inventory
-- Track private Ollama models and commercial LLM providers in one console.
-- Show ownership, environment, data classification, and lifecycle status.
-
-## Secure VM orchestration
-- Manage Libvirt VM power operations and snapshots with validated identifiers.
-- Keep local infrastructure actions air-gapped and auditable.
-
-## Cost and access governance
-- Track subscriptions, API-key metadata, seat usage, renewals, and spend.
-- Enforce role-based access and protect secrets from frontend responses.
-
-## Public Demo Mode
-- Provide realistic simulated data without exposing the private backend.
-- Keep the interface interactive for portfolio and stakeholder demonstrations.`;
-
-type Feature = {
-  title: string;
-  requirements: string[];
-};
-
-function extractFeatures(document: string): Feature[] {
-  const lines = document.split(/\r?\n/);
-  const features: Feature[] = [];
-  let current: Feature | null = null;
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    const heading = line.match(/^#{1,3}\s+(.+)$/);
-    const bullet = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)(.+)$/);
-
-    if (heading) {
-      if (current) features.push(current);
-      current = { title: heading[1].replace(/[*_`]/g, "").trim(), requirements: [] };
-    } else if (bullet && current) {
-      current.requirements.push(bullet[1].replace(/[*_`]/g, "").trim());
-    }
-  }
-
-  if (current) features.push(current);
-
-  if (features.length === 0 && document.trim()) {
-    return document
-      .split(/\n\s*\n/)
-      .map((paragraph, index) => ({
-        title: `Feature ${index + 1}`,
-        requirements: [paragraph.replace(/[#*_`]/g, "").replace(/\s+/g, " ").trim()],
-      }))
-      .filter((feature) => feature.requirements[0]);
-  }
-
-  return features;
-}
+type Check = { name: string; status: "passed" | "failed" | "skipped"; detail: string };
 
 export function FeaturePreview() {
-  const [document, setDocument] = useState(DEFAULT_DOCUMENT);
-  const [fileName, setFileName] = useState("project-brief.md");
-  const features = useMemo(() => extractFeatures(document), [document]);
+  const [checks, setChecks] = useState<Check[]>([]);
+  const [busy, setBusy] = useState(false);
 
-  const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => setDocument(String(reader.result ?? ""));
-    reader.readAsText(file);
-  };
+  const run = useCallback(async () => {
+    setBusy(true);
+    const results: Check[] = [];
+    const readCollection = async (label: string, path: string) => {
+      try {
+        const result = await apiJson<unknown>(path);
+        if (!Array.isArray(result)) throw new Error(`${path} did not return a JSON collection.`);
+        results.push({ name: label, status: "passed", detail: `GET ${path} returned JSON (${result.length} rows).` });
+      } catch (error) {
+        results.push({ name: label, status: "failed", detail: error instanceof Error ? error.message : String(error) });
+      }
+    };
+    try {
+      const health = await apiJson<{ status: string }>("/api/health");
+      results.push({ name: "Backend health", status: health.status === "ok" ? "passed" : "failed", detail: `GET /api/health returned status=${health.status}.` });
+    } catch (error) {
+      results.push({ name: "Backend health", status: "failed", detail: error instanceof Error ? error.message : String(error) });
+    }
+    for (const [label, path] of [
+      ["Users", "/api/users"], ["Subscriptions", "/api/subscriptions"], ["Policies", "/api/policies"],
+      ["Platforms (API-key parent)", "/api/platforms"], ["Ollama servers", "/api/ollama/servers"],
+    ]) await readCollection(label, path);
+    if (isDemoMode) {
+      for (const label of ["Users CRUD", "Subscriptions CRUD", "Policies CRUD", "API keys CRUD", "Ollama servers CRUD"]) {
+        results.push({ name: label, status: "skipped", detail: "VITE_DEMO_MODE uses in-memory fixtures; persistent database CRUD is not verified." });
+      }
+    } else {
+      try {
+        const result = await apiJson<{ ok: boolean; environment: string; checks: Array<{ name: string; status: string; detail: string }>; cleanup: string }>("/api/system/crud-smoke-check", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ checks: [] }),
+        });
+        for (const check of result.checks || []) results.push({ name: `${check.name} CRUD`, status: check.status === "passed" ? "passed" : "failed", detail: check.detail });
+        results.push({ name: "Temporary data cleanup", status: result.cleanup?.startsWith("temporary records removed") ? "passed" : "failed", detail: result.cleanup || "Cleanup was not confirmed." });
+      } catch (error) {
+        results.push({ name: "Database CRUD probes", status: "failed", detail: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    setChecks(results);
+    setBusy(false);
+  }, []);
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <div className="flex items-center gap-3">
-          <FileText className="h-7 w-7 text-sky-700" />
-          <h1 className="text-3xl font-bold tracking-tight">Document to Features</h1>
-        </div>
-        <p className="mt-1 text-muted-foreground">
-          Preview project text locally and turn headings and requirements into feature cards.
-        </p>
-      </div>
+  useEffect(() => { void run(); }, [run]);
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between gap-3">
-              <CardTitle>Document preview</CardTitle>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted">
-                <Upload className="h-4 w-4" />
-                Upload .md or .txt
-                <input className="sr-only" type="file" accept=".md,.txt,text/plain,text/markdown" onChange={handleFile} />
-              </label>
-            </div>
-            <p className="text-xs text-muted-foreground">Currently previewing: {fileName}. Content stays in this browser.</p>
-          </CardHeader>
-          <CardContent>
-            <textarea
-              value={document}
-              onChange={(event) => {
-                setFileName("pasted-text.md");
-                setDocument(event.target.value);
-              }}
-              className="min-h-[440px] font-mono text-sm"
-              aria-label="Document text"
-              placeholder="Paste a project brief, requirements document, or Markdown plan..."
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <WandSparkles className="h-5 w-5 text-amber-600" />
-              <CardTitle>Extracted feature cards</CardTitle>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {features.length} feature{features.length === 1 ? "" : "s"} detected from headings and bullet points.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {features.length === 0 ? (
-              <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                Add a heading and requirements to generate a feature card.
-              </div>
-            ) : (
-              features.map((feature, index) => (
-                <div key={`${feature.title}-${index}`} className="rounded-lg border bg-card p-4 shadow-sm">
-                  <div className="mb-3 flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Lightbulb className="h-4 w-4 text-amber-500" />
-                      <h3 className="font-semibold">{feature.title}</h3>
-                    </div>
-                    <Badge variant="secondary">Feature {index + 1}</Badge>
-                  </div>
-                  {feature.requirements.length > 0 ? (
-                    <ul className="list-disc space-y-1 pl-6 text-sm text-muted-foreground">
-                      {feature.requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}
-                    </ul>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">Add bullet requirements under this heading.</p>
-                  )}
-                </div>
-              ))
-            )}
-            <Button variant="outline" onClick={() => setDocument(DEFAULT_DOCUMENT)}>
-              Restore project brief example
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
+  return <div className="min-w-0 space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-3xl font-bold tracking-tight">Feature Preview</h1><p className="mt-1 text-muted-foreground">Live API reachability and persistent CRUD smoke checks.</p></div><Button onClick={() => void run()} disabled={busy}><RefreshCw className={`mr-2 h-4 w-4 ${busy ? "animate-spin" : ""}`} />{busy ? "Checking…" : "Run checks"}</Button></div>
+    <Card><CardHeader><CardTitle>Feature/API health</CardTitle></CardHeader><CardContent className="space-y-3">{checks.map((item) => <div key={item.name} className="flex flex-wrap items-center gap-3 rounded border p-3"><Badge variant={item.status === "passed" ? "default" : item.status === "failed" ? "destructive" : "secondary"}>{item.status}</Badge>{item.status === "passed" ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : item.status === "failed" ? <AlertCircle className="h-4 w-4 text-destructive" /> : <FileText className="h-4 w-4 text-muted-foreground" />}<strong>{item.name}</strong><span className="text-sm text-muted-foreground">{item.detail}</span></div>)}</CardContent></Card>
+  </div>;
 }
+
+export default FeaturePreview;

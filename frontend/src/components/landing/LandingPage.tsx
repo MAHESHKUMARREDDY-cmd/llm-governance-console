@@ -328,7 +328,7 @@ export function Hero() {
               <CardContent className="p-0">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-5 bg-white">
                   {KPI_CARDS.map((card) => {
-                    const Icon = ICONS[card.icon];
+                    const Icon = card.icon;
                     return (
                       <div
                         key={card.label}
@@ -385,7 +385,7 @@ export function TrustStrip() {
       <Container>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 lg:gap-8">
           {TRUST_ITEMS.map((item) => {
-            const Icon = ICONS[item.icon];
+            const Icon = item.icon;
             return (
               <div
                 key={item.label}
@@ -845,7 +845,7 @@ export function PlatformModules() {
         />
         <div className="mt-12 grid grid-cols-1 lg:grid-cols-2 gap-8">
           {MODULES.map((m) => {
-            const Icon = ICONS[m.icon];
+            const Icon = m.icon;
             return (
               <Card
                 key={m.id}

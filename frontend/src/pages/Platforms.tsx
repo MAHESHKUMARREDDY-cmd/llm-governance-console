@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiJson, apiRequest } from "@/lib/api";
 import {
   Plus,
   Edit,
@@ -44,28 +45,39 @@ export function Platforms() {
   const [showDialog, setShowDialog] = useState(false);
   const [editing, setEditing] = useState<Platform | null>(null);
   const [form, setForm] = useState({ platform: "", account_name: "", endpoint_url: "", region: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    fetch(`/api/platforms`).then(r => r.json()).then(setPlatforms);
+  const loadPlatforms = useCallback(async () => {
+    try {
+      const rows = await apiJson<Platform[]>("/api/platforms");
+      if (!Array.isArray(rows)) throw new Error("Platforms API returned invalid data.");
+      setPlatforms(rows); setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load platforms."); }
   }, []);
+
+  useEffect(() => { void loadPlatforms(); }, [loadPlatforms]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const url = editing ? `/api/platforms/${editing.id}` : `/api/platforms`;
-    const method = editing ? "PATCH" : "POST";
-    await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    setShowDialog(false);
-    setForm({ platform: "", account_name: "", endpoint_url: "", region: "" });
-    setEditing(null);
-    const res = await fetch(`/api/platforms`);
-    setPlatforms(await res.json());
+    setSaving(true); setError("");
+    try {
+      const url = editing ? `/api/platforms/${editing.id}` : `/api/platforms`;
+      const method = editing ? "PATCH" : "POST";
+      await apiJson<Platform>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      setShowDialog(false);
+      setForm({ platform: "", account_name: "", endpoint_url: "", region: "" });
+      setEditing(null);
+      await loadPlatforms();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save platform."); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this platform?")) return;
-    await fetch(`/api/platforms/${id}`, { method: "DELETE" });
-    const res = await fetch(`/api/platforms`);
-    setPlatforms(await res.json());
+    setError("");
+    try { await apiRequest(`/api/platforms/${id}`, { method: "DELETE" }); await loadPlatforms(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to delete platform."); }
   };
 
   const getStatusBadge = (active: boolean) => active ? "default" : "secondary";
@@ -119,13 +131,14 @@ export function Platforms() {
               </div>
               <DialogFooter>
                 <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ platform: "", account_name: "", endpoint_url: "", region: "" }); }}>Cancel</Button>
-                <Button type="submit">{editing ? "Save" : "Add"}</Button>
+                <Button type="submit" disabled={saving}>{saving ? "Saving…" : editing ? "Save" : "Add"}</Button>
               </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>
       </div>
 
+      {error && <p role="alert" className="rounded border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
       <div className="grid gap-6">
         {platforms.map(p => (
           <Card key={p.id}>

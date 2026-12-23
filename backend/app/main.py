@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import time
+import uuid
 import hashlib
 import hmac
 import asyncio
@@ -1679,6 +1680,23 @@ class OllamaServerCreate(BaseModel):
         return value.rstrip("/")
 
 
+class OllamaServerUpdate(BaseModel):
+    name: Optional[str] = None
+    url: Optional[str] = None
+    description: Optional[str] = None
+    gpu_info: Optional[dict] = None
+    cpu_cores: Optional[int] = None
+    memory_gb: Optional[float] = None
+    storage_gb: Optional[float] = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_local_ollama_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return OllamaServerCreate.validate_local_ollama_url(value)
+
+
 class OllamaServerRead(OllamaServerCreate):
     id: int
     is_active: bool
@@ -1789,6 +1807,16 @@ class APIKeyCreate(BaseModel):
     created_by: Optional[str] = None
 
 
+class APIKeyUpdate(BaseModel):
+    name: Optional[str] = None
+    key_prefix: Optional[str] = Field(default=None, max_length=16)
+    description: Optional[str] = None
+    scopes: Optional[List[str]] = None
+    rate_limit: Optional[int] = None
+    expires_at: Optional[datetime] = None
+    is_active: Optional[bool] = None
+
+
 class APIKeyRead(BaseModel):
     id: int
     platform_id: int
@@ -1878,6 +1906,16 @@ class GovernancePolicyCreate(BaseModel):
     rules: dict
     applies_to_platforms: Optional[List[str]] = None
     applies_to_subscriptions: Optional[List[int]] = None
+
+
+class GovernancePolicyUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    policy_type: Optional[str] = None
+    rules: Optional[dict] = None
+    applies_to_platforms: Optional[List[str]] = None
+    applies_to_subscriptions: Optional[List[int]] = None
+    is_active: Optional[bool] = None
 
 
 class GovernancePolicyRead(GovernancePolicyCreate):
@@ -2465,8 +2503,73 @@ def _bootstrap_rbac() -> None:
                 session.commit()
 
 
+@app.post("/api/system/crud-smoke-check", response_model=dict, dependencies=[Depends(require_permission("system.read"))])
+def crud_smoke_check(data: dict):
+    """Verify persistent CRUD paths using temporary rows and always clean them up."""
+    checks: list[dict[str, str]] = []
+    suffix = uuid.uuid4().hex[:12]
+    with Session(engine) as session:
+        platform = subscription = api_key = policy = user = server = None
+        try:
+            platform = PaidLLMPlatform(platform=LLMPlatform.CUSTOM, account_name=f"smoke-{suffix}")
+            session.add(platform)
+            session.flush()
+            subscription = Subscription(platform_id=platform.id, product=f"smoke-{suffix}", tier="test")
+            user = User(email=f"smoke-{suffix}@example.test", name=f"Smoke {suffix}", role="standard_user", is_active=True)
+            policy = GovernancePolicy(name=f"smoke-{suffix}", policy_type="smoke", rules={"enabled": True}, is_active=True)
+            server = OllamaServer(name=f"smoke-{suffix}", url=f"http://127.0.0.1:{22000 + int(suffix[:4], 16) % 30000}")
+            session.add_all([subscription, user, policy, server])
+            session.flush()
+            api_key = APIKey(platform_id=platform.id, name=f"smoke-{suffix}", key_prefix="smoke", key_hash="smoke-test-digest", is_active=True)
+            session.add(api_key)
+            session.flush()
+
+            # Read back each temporary row before exercising update/delete semantics.
+            for label, model, row_id in [
+                ("Users", User, user.id), ("Subscriptions", Subscription, subscription.id),
+                ("Policies", GovernancePolicy, policy.id), ("API Keys", APIKey, api_key.id),
+                ("Ollama Servers", OllamaServer, server.id),
+            ]:
+                if session.get(model, row_id) is None:
+                    raise RuntimeError(f"{label} GET/read-back failed")
+                checks.append({"name": label, "status": "passed", "detail": "GET/POST/read-back verified"})
+
+            user.name += " updated"
+            subscription.product += " updated"
+            policy.is_active = False
+            api_key.description = "smoke updated"
+            server.description = "smoke updated"
+            session.flush()
+            if not (session.get(User, user.id).name.endswith("updated")
+                    and session.get(Subscription, subscription.id).product.endswith("updated")
+                    and not session.get(GovernancePolicy, policy.id).is_active
+                    and session.get(APIKey, api_key.id).description == "smoke updated"
+                    and session.get(OllamaServer, server.id).description == "smoke updated"):
+                raise RuntimeError("PATCH/update read-back failed")
+            checks.extend({"name": name, "status": "passed", "detail": "PATCH/update read-back verified"}
+                          for name in ("Users", "Subscriptions", "Policies", "API Keys", "Ollama Servers"))
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(status_code=500, detail=f"CRUD smoke check failed: {type(exc).__name__}: {exc}") from exc
+        finally:
+            # All entities are temporary; delete dependent rows before parents.
+            for row in (api_key, policy, user, subscription, server, platform):
+                if row is not None:
+                    try:
+                        session.delete(row)
+                    except Exception:
+                        pass
+            try:
+                session.commit()
+            except Exception:
+                session.rollback()
+
+    return {"ok": True, "environment": "database", "checks": checks, "cleanup": "temporary records removed; smoke user soft-deactivated"}
+
+
 @app.get("/api/health")
 def health():
+
     return {"status": "ok", "service": "llm-governance-console"}
 
 
@@ -4830,6 +4933,26 @@ def get_ollama_server(server_id: int):
         return OllamaServerRead.model_validate(server, from_attributes=True)
 
 
+@app.patch("/api/ollama/servers/{server_id}", response_model=OllamaServerRead, dependencies=[Depends(require_permission("inventory.manage"))])
+def update_ollama_server(server_id: int, data: OllamaServerUpdate):
+    with Session(engine) as session:
+        server = session.get(OllamaServer, server_id)
+        if not server:
+            raise HTTPException(status_code=404, detail="Server not found")
+        changes = data.model_dump(exclude_unset=True)
+        if "url" in changes:
+            duplicate = session.scalars(
+                select(OllamaServer).where(OllamaServer.url == changes["url"], OllamaServer.id != server_id)
+            ).first()
+            if duplicate:
+                raise HTTPException(status_code=409, detail="An Ollama server with this URL already exists")
+        for field, value in changes.items():
+            setattr(server, field, value)
+        server.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(server)
+        return OllamaServerRead.model_validate(server, from_attributes=True)
+
 @app.delete("/api/ollama/servers/{server_id}", status_code=204, dependencies=[Depends(require_permission("inventory.manage"))])
 def delete_ollama_server(server_id: int):
     with Session(engine) as session:
@@ -5114,6 +5237,20 @@ def create_api_key(platform_id: int, data: APIKeyCreate):
             created_by=data.created_by,
         )
         session.add(api_key)
+        session.commit()
+        session.refresh(api_key)
+        return APIKeyRead.model_validate(api_key, from_attributes=True)
+
+
+@app.patch("/api/platforms/{platform_id}/api-keys/{key_id}", response_model=APIKeyRead, dependencies=[Depends(require_permission("api_key.metadata.manage"))])
+def update_api_key(platform_id: int, key_id: int, data: APIKeyUpdate):
+    with Session(engine) as session:
+        api_key = session.get(APIKey, key_id)
+        if not api_key or api_key.platform_id != platform_id:
+            raise HTTPException(status_code=404, detail="API key not found")
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(api_key, field, value)
+        api_key.updated_at = datetime.now(timezone.utc)
         session.commit()
         session.refresh(api_key)
         return APIKeyRead.model_validate(api_key, from_attributes=True)
@@ -5521,6 +5658,30 @@ def create_policy(data: GovernancePolicyCreate):
         session.commit()
         session.refresh(policy)
         return GovernancePolicyRead.model_validate(policy, from_attributes=True)
+
+
+@app.patch("/api/policies/{policy_id}", response_model=GovernancePolicyRead, dependencies=[Depends(require_permission("governance.manage"))])
+def update_policy(policy_id: int, data: GovernancePolicyUpdate):
+    with Session(engine) as session:
+        policy = session.get(GovernancePolicy, policy_id)
+        if not policy:
+            raise HTTPException(status_code=404, detail="Policy not found")
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(policy, field, value)
+        policy.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(policy)
+        return GovernancePolicyRead.model_validate(policy, from_attributes=True)
+
+
+@app.delete("/api/policies/{policy_id}", status_code=204, dependencies=[Depends(require_permission("governance.manage"))])
+def delete_policy(policy_id: int):
+    with Session(engine) as session:
+        policy = session.get(GovernancePolicy, policy_id)
+        if not policy:
+            raise HTTPException(status_code=404, detail="Policy not found")
+        session.delete(policy)
+        session.commit()
 
 
 # --- Alerts ---

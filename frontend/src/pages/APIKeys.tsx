@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiJson, apiRequest } from "@/lib/api";
 import {
   Plus,
   Trash2,
@@ -42,39 +43,45 @@ export function APIKeys() {
   const [form, setForm] = useState({
     name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: ""
   });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/platforms`).then(r => r.json()).then(setPlatforms);
+    apiJson<Platform[]>("/api/platforms").then((rows) => { if (!Array.isArray(rows)) throw new Error("Platforms API returned invalid data."); setPlatforms(rows); }).catch((e) => setError(e instanceof Error ? e.message : "Unable to load platforms.")).finally(() => setLoading(false));
   }, []);
 
   const fetchKeys = async () => {
-    if (!selectedPlatform) return;
-    const res = await fetch(`/api/platforms/${selectedPlatform}/api-keys`);
-    setKeys(await res.json());
+    if (!selectedPlatform) { setKeys([]); return; }
+    setLoading(true);
+    try { const rows = await apiJson<APIKey[]>(`/api/platforms/${selectedPlatform}/api-keys`); if (!Array.isArray(rows)) throw new Error("API keys endpoint returned invalid data."); setKeys(rows); setError(""); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to load API keys."); }
+    finally { setLoading(false); }
   };
 
   useEffect(() => { fetchKeys(); }, [selectedPlatform]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch(`/api/platforms/${selectedPlatform}/api-keys`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        scopes: form.scopes.split(",").map(s => s.trim()).filter(Boolean),
-        rate_limit: form.rate_limit ? Number(form.rate_limit) : null
-      })
-    });
-    setShowDialog(false);
-    setForm({ name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" });
-    fetchKeys();
+    if (!selectedPlatform) return;
+    setSaving(true); setError("");
+    try {
+      await apiJson(`/api/platforms/${selectedPlatform}/api-keys`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, scopes: form.scopes.split(",").map(s => s.trim()).filter(Boolean), rate_limit: form.rate_limit ? Number(form.rate_limit) : null }),
+      });
+      setShowDialog(false);
+      setForm({ name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" });
+      await fetchKeys();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to create API key."); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this API key?")) return;
-    await fetch(`/api/platforms/${selectedPlatform}/api-keys/${id}`, { method: "DELETE" });
-    fetchKeys();
+    setError("");
+    try { await apiRequest(`/api/platforms/${selectedPlatform}/api-keys/${id}`, { method: "DELETE" }); await fetchKeys(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to delete API key."); }
   };
 
   const getStatusBadge = (active: boolean) => active ? "default" : "secondary";
@@ -88,6 +95,7 @@ export function APIKeys() {
         </div>
       </div>
 
+      {error && <p role="alert" className="rounded border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
       <div className="grid gap-6 lg:grid-cols-4">
         <Card className="lg:col-span-1">
           <CardHeader>
@@ -112,7 +120,8 @@ export function APIKeys() {
                 </div>
               </Button>
             ))}
-            {!platforms.length && <p className="text-muted-foreground text-center py-4">No platforms</p>}
+            {loading && <p className="text-muted-foreground">Loading platforms…</p>}
+            {!loading && !platforms.length && <p className="text-muted-foreground text-center py-4">No platforms</p>}
           </CardContent>
         </Card>
 
@@ -168,7 +177,7 @@ export function APIKeys() {
                     </div>
                     <DialogFooter>
                       <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ name: "", secret: "", key_prefix: "", description: "", scopes: "", rate_limit: "", expires_at: "" }); }}>Cancel</Button>
-                      <Button type="submit">Add</Button>
+                      <Button type="submit" disabled={saving}>{saving ? "Creating…" : "Add"}</Button>
                     </DialogFooter>
                   </form>
                 </DialogContent>
@@ -176,7 +185,7 @@ export function APIKeys() {
             )}
           </CardHeader>
           <CardContent>
-            {keys.length > 0 ? (
+            {loading ? <p className="py-8 text-center text-muted-foreground">Loading API keys…</p> : keys.length > 0 ? (
               <Table>
                 <TableHeader>
                   <TableRow>

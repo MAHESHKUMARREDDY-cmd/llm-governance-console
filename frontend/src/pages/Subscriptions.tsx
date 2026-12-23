@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiJson, apiRequest } from "@/lib/api";
 import {
   Plus,
   Edit,
@@ -49,11 +50,23 @@ export function Subscriptions() {
     seats_entitled: 0, seats_active: 0, monthly_cost: 0,
     currency: "USD", renewal_date: "", billing_cycle: "monthly", notes: ""
   });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    fetch(`/api/subscriptions`).then(r => r.json()).then(setSubscriptions);
-    fetch(`/api/platforms`).then(r => r.json()).then(setPlatforms);
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [subs, availablePlatforms] = await Promise.all([
+        apiJson<Subscription[]>("/api/subscriptions"), apiJson<Platform[]>("/api/platforms"),
+      ]);
+      if (!Array.isArray(subs) || !Array.isArray(availablePlatforms)) throw new Error("Subscriptions API returned invalid data.");
+      setSubscriptions(subs); setPlatforms(availablePlatforms); setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load subscriptions."); }
+    finally { setLoading(false); }
   }, []);
+
+  useEffect(() => { void loadData(); }, [loadData]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,21 +77,24 @@ export function Subscriptions() {
       seats_active: Number(form.seats_active),
       monthly_cost: Number(form.monthly_cost)
     };
-    const url = editing ? `/api/subscriptions/${editing.id}` : `/api/subscriptions`;
-    const method = editing ? "PATCH" : "POST";
-    await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-    setShowDialog(false);
-    setForm({ platform_id: "", product: "", tier: "", seats_entitled: 0, seats_active: 0, monthly_cost: 0, currency: "USD", renewal_date: "", billing_cycle: "monthly", notes: "" });
-    setEditing(null);
-    const res = await fetch(`/api/subscriptions`);
-    setSubscriptions(await res.json());
+    setSaving(true); setError("");
+    try {
+      const url = editing ? `/api/subscriptions/${editing.id}` : `/api/subscriptions`;
+      const method = editing ? "PATCH" : "POST";
+      await apiJson<Subscription>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      setShowDialog(false);
+      setForm({ platform_id: "", product: "", tier: "", seats_entitled: 0, seats_active: 0, monthly_cost: 0, currency: "USD", renewal_date: "", billing_cycle: "monthly", notes: "" });
+      setEditing(null);
+      await loadData();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save subscription."); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this subscription?")) return;
-    await fetch(`/api/subscriptions/${id}`, { method: "DELETE" });
-    const res = await fetch(`/api/subscriptions`);
-    setSubscriptions(await res.json());
+    setError("");
+    try { await apiRequest(`/api/subscriptions/${id}`, { method: "DELETE" }); await loadData(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to delete subscription."); }
   };
 
   const getStatusBadge = (status: string) => {
@@ -173,14 +189,15 @@ export function Subscriptions() {
               </div>
               <DialogFooter>
                 <Button variant="outline" type="button" onClick={() => { setShowDialog(false); setForm({ platform_id: "", product: "", tier: "", seats_entitled: 0, seats_active: 0, monthly_cost: 0, currency: "USD", renewal_date: "", billing_cycle: "monthly", notes: "" }); }}>Cancel</Button>
-                <Button type="submit">{editing ? "Save" : "Add"}</Button>
+                <Button type="submit" disabled={saving}>{saving ? "Saving…" : editing ? "Save" : "Add"}</Button>
               </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>
       </div>
 
-      <div className="overflow-x-auto">
+      {error && <p className="rounded border border-destructive/30 p-3 text-sm text-destructive" role="alert">{error}</p>}
+      {loading ? <p className="py-12 text-center text-muted-foreground">Loading subscriptions…</p> : <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -225,9 +242,9 @@ export function Subscriptions() {
             })}
           </TableBody>
         </Table>
-      </div>
+      </div>}
 
-      {!subscriptions.length && (
+      {!loading && !subscriptions.length && (
         <Card className="mt-4">
           <CardContent className="text-center py-12">
             <DollarSign className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />

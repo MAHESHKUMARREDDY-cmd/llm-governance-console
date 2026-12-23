@@ -181,6 +181,9 @@ const AnalyticsDashboard = React.lazy(() =>
 const InfraOpsDashboard = React.lazy(() =>
   import("./pages/InfraOpsDashboard").then((m) => ({ default: m.InfraOpsDashboard })),
 );
+const CrudSmokeCheck = React.lazy(() =>
+  import("./pages/CrudSmokeCheck").then((m) => ({ default: m.CrudSmokeCheck })),
+);
 
 function App() {
   return (
@@ -188,12 +191,12 @@ function App() {
       <TooltipProvider>
         <BrowserRouter>
           {isPartnerSurface ? (
-            <>
+            <Routes>
               <Route path="/" element={<Navigate to="/partner" replace />} />
               <Route path="/login" element={<LoginPage partnerOnly />} />
               <Route path="/partner" element={<PartnerConsole />} />
               <Route path="*" element={<Navigate to="/partner" replace />} />
-            </>
+            </Routes>
           ) : (
             <Routes>
               <Route path="/" element={<LandingPage />} />
@@ -220,6 +223,7 @@ function App() {
                   <Route path="/platforms" element={<Platforms />} />
                   <Route path="/subscriptions" element={<Subscriptions />} />
                   <Route path="/users" element={<Users />} />
+                  <Route path="/crud-smoke-check" element={<CrudSmokeCheck />} />
                   <Route path="/access-control" element={<AccessControl />} />
                   <Route path="/api-keys" element={<APIKeys />} />
                   <Route path="/reports" element={<Reports />} />

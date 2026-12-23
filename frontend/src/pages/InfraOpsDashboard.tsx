@@ -263,7 +263,7 @@ export function InfraOpsDashboard() {
   }, []);
 
   const rootClass = cn(
-    "min-h-screen transition-colors duration-500",
+    "flex min-h-full min-w-0 transition-colors duration-500",
     theme === "dark" ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
   );
 
@@ -271,7 +271,7 @@ export function InfraOpsDashboard() {
     <div style={{ colorScheme: theme === "dark" ? "dark" : "light" }} className={rootClass}>
       {/* Glass Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 z-20 w-64 border-r flex flex-col transition-colors duration-500",
+        "hidden sticky top-0 h-screen w-64 shrink-0 border-r flex flex-col transition-colors duration-500",
         theme === "dark" ? "border-white/10 bg-slate-900/70 backdrop-blur-xl" : "border-slate-200/60 bg-white/80 backdrop-blur-lg"
       )}>
         <div className="flex items-center gap-3 px-5 py-5">
@@ -318,7 +318,7 @@ export function InfraOpsDashboard() {
       </aside>
 
       {/* Main Content */}
-      <div className="ml-64 pt-6 pb-12 px-6">
+      <div className="min-w-0 flex-1 px-6 pt-6 pb-12">
         {/* Top Header */}
         <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
           <div>

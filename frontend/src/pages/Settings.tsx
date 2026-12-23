@@ -7,14 +7,13 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import {
   Save,
+  AlertCircle,
   Bell,
   Globe,
   Shield,
   Database,
   Wrench,
 } from "lucide-react";
-
-const API = "";
 
 export function Settings() {
   const [general, setGeneral] = useState({
@@ -39,17 +38,10 @@ export function Settings() {
     max_login_attempts: 5,
     require_mfa: false,
   });
-  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState("");
 
-  const handleSave = async (section: string, data: any) => {
-    setSaving(section);
-    try {
-      // In a real app, this would POST to the API
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      console.log(`Saved ${section}:`, data);
-    } finally {
-      setSaving(null);
-    }
+  const unsupportedSettings = () => {
+    setError("These preference, notification, integration, and security settings are not persisted by the current backend. No save was performed.");
   };
 
   return (
@@ -59,6 +51,7 @@ export function Settings() {
         <p className="text-muted-foreground mt-1">Configure system preferences and integrations</p>
       </div>
 
+      {error && <div role="alert" className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -106,9 +99,9 @@ export function Settings() {
             </div>
           </div>
           <Separator />
-          <Button onClick={() => handleSave("general", general)} disabled={saving === "general"}>
+          <Button onClick={unsupportedSettings}>
             <Save className="mr-2 h-4 w-4" />
-            {saving === "general" ? "Saving..." : "Save General Settings"}
+            Save General Settings (not connected)
           </Button>
         </CardContent>
       </Card>
@@ -164,9 +157,9 @@ export function Settings() {
               onCheckedChange={checked => setNotifications({...notifications, weekly_reports: checked})}
             />
           </div>
-          <Button onClick={() => handleSave("notifications", notifications)} disabled={saving === "notifications"}>
+          <Button onClick={unsupportedSettings}>
             <Save className="mr-2 h-4 w-4" />
-            {saving === "notifications" ? "Saving..." : "Save Notification Settings"}
+            Save Notification Settings (not connected)
           </Button>
         </CardContent>
       </Card>
@@ -211,9 +204,9 @@ export function Settings() {
               <p className="text-sm text-muted-foreground">SMTP connection string for email notifications</p>
             </div>
           </div>
-          <Button onClick={() => handleSave("integrations", integrations)} disabled={saving === "integrations"}>
+          <Button onClick={unsupportedSettings}>
             <Save className="mr-2 h-4 w-4" />
-            {saving === "integrations" ? "Saving..." : "Save Integration Settings"}
+            Save Integration Settings (not connected)
           </Button>
         </CardContent>
       </Card>
@@ -260,9 +253,9 @@ export function Settings() {
               </Label>
             </div>
           </div>
-          <Button onClick={() => handleSave("security", security)} disabled={saving === "security"}>
+          <Button onClick={unsupportedSettings}>
             <Save className="mr-2 h-4 w-4" />
-            {saving === "security" ? "Saving..." : "Save Security Settings"}
+            Save Security Settings (not connected)
           </Button>
         </CardContent>
       </Card>
@@ -275,12 +268,7 @@ export function Settings() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-muted-foreground">Database management features coming soon.</p>
-          <div className="flex gap-2">
-            <Button variant="outline">Backup Database</Button>
-            <Button variant="outline">Run Migrations</Button>
-            <Button variant="destructive">Reset Database</Button>
-          </div>
+          <div className="flex items-start gap-2 text-muted-foreground"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /><p>Database backup, migration, and reset controls are not implemented by the backend; no controls imply those operations succeed.</p></div>
         </CardContent>
       </Card>
 
@@ -292,10 +280,7 @@ export function Settings() {
           </div>
         </CardHeader>
         <CardContent>
-          <p className="text-muted-foreground mb-4">Irreversible actions that will delete data.</p>
-          <Button variant="destructive" onClick={() => { if (confirm("This will delete ALL data. Are you sure?")) alert("Demo: Data reset not implemented") }}>
-            Reset All Data
-          </Button>
+          <p className="text-muted-foreground mb-4">Destructive data reset is not exposed by the backend. Contact the deployment operator for approved recovery procedures.</p>
         </CardContent>
       </Card>
     </div>

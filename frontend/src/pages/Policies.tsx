@@ -1,150 +1,110 @@
-import React from "react";
-import { Link } from "react-router-dom";
-import {
-  FileText,
-  ShieldCheck,
-  Clock,
-  AlertTriangle,
-  CheckCircle,
-  RefreshCw,
-} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle, FileText, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { apiJson, apiRequest } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
-const POLICIES = [
-  {
-    name: "Data handling policy",
-    description: "Governs how sensitive data is handled across model deployments.",
-    scope: "All environments",
-    status: "Active",
-    lastReviewed: "14 days ago",
-    icon: ShieldCheck,
-  },
-  {
-    name: "Model approval policy",
-    description: "Requires review and sign-off before new models reach production.",
-    scope: "Production",
-    status: "Active",
-    lastReviewed: "30 days ago",
-    icon: CheckCircle,
-  },
-  {
-    name: "PII handling policy",
-    description: "Prohibits personally identifiable information in model inputs/outputs.",
-    scope: "All environments",
-    status: "Draft",
-    lastReviewed: "Draft",
-    icon: AlertTriangle,
-  },
-  {
-    name: "Retention policy",
-    description: "Defines how long logs and evaluation artifacts are retained.",
-    scope: "All environments",
-    status: "Active",
-    lastReviewed: "90 days ago",
-    icon: FileText,
-  },
-];
+interface Policy {
+  id: number;
+  name: string;
+  description: string | null;
+  policy_type: string;
+  rules: Record<string, unknown>;
+  applies_to_platforms: string[] | null;
+  applies_to_subscriptions: number[] | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
 
-const statusColor = (status: string) => {
-  switch (status) {
-    case "Active": return "bg-emerald-50 text-emerald-700 border-emerald-100";
-    case "Draft": return "bg-amber-50 text-amber-700 border-amber-100";
-    default: return "bg-slate-50 text-slate-600 border-slate-200";
-  }
-};
+const emptyForm = { name: "", description: "", policy_type: "data_handling", rules: "{}" };
 
 export function Policies() {
-  return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="border-b border-slate-200 bg-white">
-        <div className="container-main px-3 py-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">Policies</h1>
-              <p className="text-sm text-slate-500">
-                Create and enforce declarative AI policies across your model estate.
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button asChild className="px-4 py-2 text-sm">
-                <Link to="/">New policy <FileText className="ml-2 h-4 w-4" /></Link>
-              </Button>
-              <Button variant="outline" className="px-4 py-2 text-sm">
-                <RefreshCw className="ml-2 h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState(emptyForm);
+  const [showForm, setShowForm] = useState(false);
 
-      <div className="container-main px-3 py-6 sm:px-6 lg:px-8">
-        <div className="rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <CardHeader className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-            <CardTitle className="text-sm">Policy library</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200">
-                    {["Policy", "Description", "Scope", "Status", "Last reviewed"].map((h) => (
-                      <th key={h} className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {POLICIES.map((p) => {
-                    const Icon: React.ElementType = p.icon;
-                    return (
-                      <tr key={p.name} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <div className="h-6 w-6 shrink-0 rounded-md border border-slate-200 bg-white flex items-center justify-center">
-                              <Icon className="h-3 w-3 text-slate-500" />
-                            </div>
-                            <span className="text-sm font-medium text-slate-900">{p.name}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">{p.description}</td>
-                        <td className="px-4 py-3 text-slate-600">{p.scope}</td>
-                        <td className="px-4 py-3">
-                          <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border", statusColor(p.status))}>
-                            {p.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">{p.lastReviewed}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </div>
+  const loadPolicies = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const rows = await apiJson<Policy[]>("/api/policies");
+      if (!Array.isArray(rows)) throw new Error("Policies API returned an invalid response.");
+      setPolicies(rows);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load policies.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h3 className="text-sm font-semibold text-slate-900 mb-3">How policies work</h3>
-          <div className="grid gap-4 md:grid-cols-3">
-            {[
-              { title: "Declarative rules", desc: "Write policy rules that block, route, or flag requests based on content and data classification." },
-              { title: "Auto-enforcement", desc: "Policies are enforced at inference time across all connected deployments." },
-              { title: "Audit trail", desc: "Every policy decision is logged for compliance and review." },
-            ].map((p) => (
-              <div key={p.title} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="text-xs text-slate-500 uppercase font-semibold mb-2">{p.title}</div>
-                <p className="text-sm text-slate-600 leading-relaxed">{p.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+  useEffect(() => { void loadPolicies(); }, [loadPolicies]);
+
+  const createPolicy = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      let rules: Record<string, unknown>;
+      try { rules = JSON.parse(form.rules); } catch { throw new Error("Rules must be valid JSON."); }
+      await apiJson<Policy>("/api/policies", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: form.name.trim(), description: form.description.trim() || null, policy_type: form.policy_type, rules }),
+      });
+      setForm(emptyForm);
+      setShowForm(false);
+      await loadPolicies();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create policy.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const togglePolicy = async (policy: Policy) => {
+    setError("");
+    try {
+      await apiJson<Policy>(`/api/policies/${policy.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: !policy.is_active }),
+      });
+      await loadPolicies();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to update policy.");
+    }
+  };
+
+  const deletePolicy = async (policy: Policy) => {
+    if (!window.confirm(`Delete policy “${policy.name}”?`)) return;
+    setError("");
+    try {
+      await apiRequest(`/api/policies/${policy.id}`, { method: "DELETE" });
+      await loadPolicies();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to delete policy.");
+    }
+  };
+
+  return <div className="min-w-0 space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div><h1 className="text-3xl font-bold tracking-tight">Policies</h1><p className="mt-1 text-muted-foreground">Create, review, and activate governance policies persisted by the backend.</p></div>
+      <div className="flex gap-2"><Button variant="outline" onClick={() => void loadPolicies()} disabled={loading}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</Button><Button onClick={() => setShowForm((v) => !v)}><Plus className="mr-2 h-4 w-4" />New policy</Button></div>
     </div>
-  );
+    {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+    {showForm && <Card><CardHeader><CardTitle>Create policy</CardTitle></CardHeader><CardContent><form onSubmit={createPolicy} className="grid gap-4 md:grid-cols-2">
+      <label className="grid gap-2 text-sm">Name<Input required maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+      <label className="grid gap-2 text-sm">Type<Input required value={form.policy_type} onChange={(e) => setForm({ ...form, policy_type: e.target.value })} /></label>
+      <label className="grid gap-2 text-sm md:col-span-2">Description<Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+      <label className="grid gap-2 text-sm md:col-span-2">Rules (JSON)<textarea required className="min-h-24 rounded-md border border-input bg-background p-3 font-mono text-sm" value={form.rules} onChange={(e) => setForm({ ...form, rules: e.target.value })} /></label>
+      <div className="flex gap-2 md:col-span-2"><Button type="submit" disabled={saving}>{saving ? "Creating…" : "Create policy"}</Button><Button type="button" variant="outline" onClick={() => setShowForm(false)}>Cancel</Button></div>
+    </form></CardContent></Card>}
+    {loading ? <p className="py-12 text-center text-muted-foreground">Loading policies…</p> : policies.length ? <div className="grid min-w-0 gap-4">{policies.map((policy) => <Card key={policy.id} className="min-w-0"><CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><div className="rounded-md border p-2">{policy.is_active ? <ShieldCheck className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}</div><div className="min-w-0"><CardTitle className="truncate text-base">{policy.name}</CardTitle><p className="text-sm text-muted-foreground">{policy.description || policy.policy_type}</p></div></div><div className="flex shrink-0 items-center gap-2"><Badge variant={policy.is_active ? "default" : "secondary"}>{policy.is_active ? "Active" : "Inactive"}</Badge><Button variant="outline" size="sm" onClick={() => void togglePolicy(policy)}>{policy.is_active ? "Deactivate" : "Activate"}</Button><Button variant="ghost" size="icon" aria-label={`Delete ${policy.name}`} onClick={() => void deletePolicy(policy)}><Trash2 className="h-4 w-4" /></Button></div></CardHeader><CardContent><p className="text-xs text-muted-foreground">Type: {policy.policy_type} · Updated {new Date(policy.updated_at).toLocaleString()}</p><pre className="mt-3 max-h-40 overflow-auto rounded bg-muted p-3 text-xs">{JSON.stringify(policy.rules, null, 2)}</pre></CardContent></Card>)}</div> : <Card><CardContent className="py-12 text-center"><FileText className="mx-auto mb-4 h-10 w-10 text-muted-foreground/50" /><p className="text-muted-foreground">No policies yet. Create one to populate the policy library.</p></CardContent></Card>}
+  </div>;
 }
 
 export default Policies;

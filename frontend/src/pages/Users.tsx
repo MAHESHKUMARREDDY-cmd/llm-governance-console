@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "react-router-dom";
+import { apiJson, apiRequest } from "@/lib/api";
 import {
   Plus,
   Edit,
@@ -96,21 +97,23 @@ export function Users() {
     let cancelled = false;
     async function load() {
       try {
-        const [usersRes, subsRes, requestsRes] = await Promise.all([
-          fetch(`/api/users`),
-          fetch(`/api/subscriptions`),
-          fetch(`/api/users/password-change-requests?status=pending`),
+        const [usersData, subscriptionsData] = await Promise.all([
+          apiJson<User[]>("/api/users"),
+          apiJson<Subscription[]>("/api/subscriptions"),
         ]);
+        if (!Array.isArray(usersData) || !Array.isArray(subscriptionsData)) throw new Error("Users or subscriptions API returned an invalid collection.");
+        let requestsData: PasswordChangeRequest[] = [];
+        try { requestsData = await apiJson<PasswordChangeRequest[]>("/api/users/password-change-requests?status=pending"); }
+        catch (error) { if (error instanceof Error && !error.message.includes("403")) throw error; }
         if (!cancelled) {
-          if (usersRes.ok) setUsers(await usersRes.json());
-          if (subsRes.ok) setSubscriptions(await subsRes.json());
-          if (requestsRes.ok) setPasswordRequests(await requestsRes.json());
-          else setPasswordRequests([]);
+          setUsers(usersData);
+          setSubscriptions(subscriptionsData);
+          setPasswordRequests(Array.isArray(requestsData) ? requestsData : []);
           setLoading(false);
         }
       } catch (err) {
         if (!cancelled) {
-          console.error("Failed to load users page data:", err);
+          setUserError(err instanceof Error ? err.message : "Failed to load users.");
           setLoading(false);
         }
       }
@@ -121,26 +124,22 @@ export function Users() {
 
   const fetchAssignments = async () => {
     try {
-      const res = await fetch(`/api/users/assignments`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setAssignments(data);
-          return;
-        }
+      const data = await apiJson<Assignment[]>(`/api/users/assignments`);
+      if (Array.isArray(data)) {
+        setAssignments(data);
+        return;
       }
 
       // Support older backend instances that only expose per-user assignments.
       const perUser = await Promise.all(
         users.map(async (user) => {
-          const userRes = await fetch(`/api/users/${user.id}/assignments`);
-          return userRes.ok ? userRes.json() : [];
+          try { return await apiJson<Assignment[]>(`/api/users/${user.id}/assignments`); }
+          catch { return []; }
         })
       );
       setAssignments(perUser.flat());
     } catch (e) {
-      console.error(e);
-      setAssignments([]);
+      setAssignmentError(e instanceof Error ? e.message : "Unable to load assignments.");
     }
   };
 
@@ -166,9 +165,7 @@ export function Users() {
       });
       if (!response.ok) throw new Error(await getErrorMessage(response, "Unable to save user."));
 
-      const usersResponse = await fetch(`/api/users`);
-      if (!usersResponse.ok) throw new Error("User was saved, but the list could not be refreshed.");
-      setUsers(await usersResponse.json());
+      setUsers(await apiJson<User[]>(`/api/users`));
       setShowDialog(false);
       setForm({ email: "", name: "", department: "", role: "", password: "" });
       setEditing(null);
@@ -206,15 +203,22 @@ export function Users() {
 
   const handleRevoke = async (assignmentId: number) => {
     if (!confirm("Revoke this assignment?")) return;
-    await fetch(`/api/assignments/${assignmentId}`, { method: "DELETE" });
-    fetchAssignments();
+    try {
+      await apiRequest(`/api/assignments/${assignmentId}`, { method: "DELETE" });
+      await fetchAssignments();
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : "Unable to revoke assignment.");
+    }
   };
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this user?")) return;
-    await fetch(`/api/users/${id}`, { method: "DELETE" });
-    const res = await fetch(`/api/users`);
-    setUsers(await res.json());
+    try {
+      await apiRequest(`/api/users/${id}`, { method: "DELETE" });
+      setUsers(await apiJson<User[]>(`/api/users`));
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : "Unable to delete user.");
+    }
   };
 
   const handleResetPassword = async (id: number, email: string) => {
@@ -232,9 +236,7 @@ export function Users() {
       });
       if (!response.ok) throw new Error(await getErrorMessage(response, "Unable to reset password."));
       setUserError("");
-      const usersResponse = await fetch(`/api/users`);
-      if (!usersResponse.ok) throw new Error("Password reset, but the list could not be refreshed.");
-      setUsers(await usersResponse.json());
+      setUsers(await apiJson<User[]>(`/api/users`));
     } catch (error) {
       setUserError(error instanceof Error ? error.message : "Unable to reset password.");
     }
@@ -261,7 +263,7 @@ export function Users() {
   const getStatusBadge = (active: boolean) => active ? "default" : "secondary";
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {loading && (
         <div className="flex items-center justify-center h-64 text-muted-foreground">
           Loading users…
@@ -269,7 +271,9 @@ export function Users() {
       )}
       {!loading && (
         <>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        {userError && <p className="rounded border border-destructive/30 p-3 text-sm text-destructive" role="alert">{userError}</p>}
+        {assignmentError && <p className="rounded border border-destructive/30 p-3 text-sm text-destructive" role="alert">{assignmentError}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">User Management</h1>
           <p className="text-muted-foreground mt-1">Manage users and their LLM subscription assignments</p>
@@ -346,17 +350,17 @@ export function Users() {
         </Dialog>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
+      <div className="grid min-w-0 grid-cols-12 gap-6">
+        <Card className="col-span-12 min-w-0">
           <CardHeader>
             <CardTitle>Users</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="min-w-0">
             {users.length > 0 ? (
-              <Table>
+              <Table className="min-w-[1080px] whitespace-nowrap">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
+                    <TableHead className="whitespace-nowrap">Name</TableHead>
                     <TableHead>Email</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Role</TableHead>
@@ -411,7 +415,7 @@ export function Users() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="col-span-12 min-w-0 lg:col-span-6">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Assign Subscription</CardTitle>
           </CardHeader>
@@ -485,7 +489,7 @@ export function Users() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="col-span-12 min-w-0 lg:col-span-6">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Password Change Requests</CardTitle>
             <Badge variant={passwordRequests.length > 0 ? "destructive" : "secondary"}>

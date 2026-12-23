@@ -16,6 +16,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { apiJson, apiRequest } from "@/lib/api";
 
 const API = "";
 
@@ -47,42 +48,52 @@ export function OllamaServers() {
   const [editingServer, setEditingServer] = useState<OllamaServer | null>(null);
   const [form, setForm] = useState({ name: "", url: "", description: "" });
   const [syncing, setSyncing] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const fetchServers = async () => {
-    const res = await fetch(`/api/ollama/servers`);
-    const data = await res.json();
-    setServers(data);
-    for (const server of data) {
-      const modelsRes = await fetch(`/api/ollama/servers/${server.id}/models`);
-      const modelsData = await modelsRes.json();
-      setModels(prev => ({ ...prev, [server.id]: modelsData }));
-    }
+    setLoading(true);
+    try {
+      const data = await apiJson<OllamaServer[]>("/api/ollama/servers");
+      if (!Array.isArray(data)) throw new Error("Ollama servers API returned invalid data.");
+      setServers(data);
+      const modelEntries = await Promise.all(data.map(async (server) => [server.id, await apiJson<OllamaModel[]>(`/api/ollama/servers/${server.id}/models`)] as const));
+      setModels(Object.fromEntries(modelEntries));
+      setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load Ollama servers."); }
+    finally { setLoading(false); }
   };
 
   useEffect(() => { fetchServers(); }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const url = editingServer ? `/api/ollama/servers/${editingServer.id}` : `/api/ollama/servers`;
-    const method = editingServer ? "PATCH" : "POST";
-    await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    setShowDialog(false);
-    setForm({ name: "", url: "", description: "" });
-    setEditingServer(null);
-    fetchServers();
+    setSaving(true); setError("");
+    try {
+      const url = editingServer ? `/api/ollama/servers/${editingServer.id}` : `/api/ollama/servers`;
+      const method = editingServer ? "PATCH" : "POST";
+      await apiJson<OllamaServer>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      setShowDialog(false);
+      setForm({ name: "", url: "", description: "" });
+      setEditingServer(null);
+      await fetchServers();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save server."); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = async (id: number) => {
     if (!confirm("Delete this server?")) return;
-    await fetch(`/api/ollama/servers/${id}`, { method: "DELETE" });
-    fetchServers();
+    setError("");
+    try { await apiRequest(`/api/ollama/servers/${id}`, { method: "DELETE" }); await fetchServers(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to delete server."); }
   };
 
   const handleSync = async (server: OllamaServer) => {
-    setSyncing(server.id);
-    await fetch(`/api/ollama/servers/${server.id}/sync`, { method: "POST" });
-    setSyncing(null);
-    fetchServers();
+    setSyncing(server.id); setError("");
+    try { await apiJson(`/api/ollama/servers/${server.id}/sync`, { method: "POST" }); await fetchServers(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to sync server models."); }
+    finally { setSyncing(null); }
   };
 
   const getStatusBadge = (active: boolean) => active ? "default" : "secondary";
@@ -129,7 +140,8 @@ export function OllamaServers() {
         </Dialog>
       </div>
 
-      <div className="grid gap-6">
+      {error && <p role="alert" className="rounded border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
+      {loading ? <p className="py-12 text-center text-muted-foreground">Loading Ollama servers…</p> : <div className="grid gap-6">
         {servers.map(server => (
           <Card key={server.id}>
             <CardHeader className="flex flex-row items-center justify-between">
@@ -229,7 +241,7 @@ export function OllamaServers() {
             </CardContent>
           </Card>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

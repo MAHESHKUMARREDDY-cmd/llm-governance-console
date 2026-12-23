@@ -224,14 +224,14 @@ export function AnalyticsDashboard() {
     <div
       style={rootStyle}
       className={cn(
-        "min-h-screen transition-colors duration-500",
+        "flex min-h-full min-w-0 transition-colors duration-500",
         dark ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
       )}
     >
       {/* Glass Sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-20 w-64 border-r",
+          "hidden sticky top-0 h-screen w-64 shrink-0 border-r",
           dark ? "border-white/10 bg-slate-900/60 backdrop-blur-xl" : "border-slate-200/60 bg-white/70 backdrop-blur-lg",
           "flex flex-col transition-colors duration-500"
         )}
@@ -277,7 +277,7 @@ export function AnalyticsDashboard() {
       </aside>
 
       {/* Main Content */}
-      <div className={cn("ml-64 pt-6 pb-12 px-6", dark ? "dark" : "")}>
+      <div className={cn("min-w-0 flex-1 px-6 pt-6 pb-12", dark ? "dark" : "")}>
         {/* Top Header */}
         <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-8">
           <div>
